@@ -70,6 +70,20 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
 
 ### Changed
 
+- **The always-on skill listing is 5,970 characters, down from 6,910** (about 1,490 tokens, 16 skills; ADR 0105
+  amended). The listing is one budget shared with every plugin a user loads, so a shorter one leaves more room for
+  theirs. A second pass over the 16 descriptions applied three rules:
+  - each description leads with the word that names the job;
+  - a branch that was named twice, once in the job clause and again in "Use to", is named once;
+  - what the body already says goes: role names, handoff file names, output paths, "fan out parallel tracks",
+    "Use for any of these".
+
+  What stays: every "Not X (use Y)" pointer that a should-not-trigger prompt relies on, the routing-fix words ADR 0105
+  lists, and every word a pre-router hit depends on. Five words the first draft cut came back for that last reason.
+  The pre-router self-check is unchanged prompt for prompt (recall 0.463, 37/80; precision 0.974).
+  `validation.LISTING_BUDGET_CHARS` moves down to 5,970. Only the `description:` lines changed. Tier-1 and Tier-1b
+  are still to run on the batch.
+
 - **The four largest skill bodies are 2,491 characters shorter** (R4, ADR 0117), redundancy only: no rule, guard or
   description changed, and each rule now sits in one place.
   - **develop** 13,887 to 12,592 (after R2/R3; −1,295): the external lens's exit codes and the integration procedure
@@ -93,22 +107,6 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
   carry a diff, a plan and (case 10) source files.
 - **The eval runbook's on-demand quality suite is about 445 agent sessions** (180 role sessions): the reviewer has
   ten cases.
-
-### Changed
-
-- **The always-on skill listing is 5,970 characters, down from 6,910** (about 1,490 tokens, 16 skills; ADR 0105
-  amended). The listing is one budget shared with every plugin a user loads, so a shorter one leaves more room for
-  theirs. A second pass over the 16 descriptions applied three rules:
-  - each description leads with the word that names the job;
-  - a branch that was named twice, once in the job clause and again in "Use to", is named once;
-  - what the body already says goes: role names, handoff file names, output paths, "fan out parallel tracks",
-    "Use for any of these".
-
-  What stays: every "Not X (use Y)" pointer that a should-not-trigger prompt relies on, the routing-fix words ADR 0105
-  lists, and every word a pre-router hit depends on. Five words the first draft cut came back for that last reason.
-  The pre-router self-check is unchanged prompt for prompt (recall 0.463, 37/80; precision 0.974).
-  `validation.LISTING_BUDGET_CHARS` moves down to 5,970. Only the `description:` lines changed. Tier-1 and Tier-1b
-  are still to run on the batch.
 
 ### Fixed
 
