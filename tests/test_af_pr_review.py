@@ -237,6 +237,47 @@ def test_on_your_own_pr_a_changes_verdict_holds_the_merge_by_threads(tmp_path: P
     assert "README.md:1" in payload["body"] and "holds the merge" in payload["body"]
 
 
+def test_a_finding_with_no_location_is_listed_in_the_body(tmp_path: Path) -> None:
+    """Field item 12 (thread f54c250c): a finding about the PR description has no file."""
+    findings = [*_FINDINGS, {"severity": "minor", "issue": "The PR text is stale.",
+                             "suggestion": "Say what changed."},
+                {"severity": "nit", "location": None, "issue": "No test plan.",
+                 "suggestion": "Add one."}]
+    done = _run(tmp_path, _stub_gh(tmp_path), findings=findings)
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    assert (result["inline"], result["in_body"], result["omitted"]) == (1, 3, 0)
+    assert result["placements"][2:] == [
+        {"location": "", "inline": False, "reason": "the finding has no location"}
+    ] * 2
+    assert result["threads"] == [] and result["warnings"] == []
+    payload = json.loads((tmp_path / "out" / "review.json").read_text(encoding="utf-8"))
+    assert len(payload["comments"]) == 1
+    assert "The PR text is stale." in payload["body"] and "No test plan." in payload["body"]
+
+
+def test_on_your_own_pr_a_finding_with_no_location_holds_by_a_thread(tmp_path: Path) -> None:
+    env = _stub_gh(tmp_path, heads=[_answer(author={"login": "rev"})])
+    findings = [{"severity": "major", "issue": "The PR text is stale.", "suggestion": "Fix it."}]
+    done = _run(tmp_path, env, findings=findings)
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    assert result["threads"] == [{"location": "", "path": "src/app.py", "line": 2, "side": "RIGHT"}]
+    payload = json.loads((tmp_path / "out" / "review.json").read_text(encoding="utf-8"))
+    [held] = payload["comments"]
+    assert held["body"].startswith(
+        "Finding without a file:line. This thread sits here only to hold the merge; the line it "
+        "is attached to is not the finding's."
+    )
+
+
+def test_a_location_that_is_not_a_string_is_refused(tmp_path: Path) -> None:
+    findings = [{"severity": "major", "location": 12, "issue": "i", "suggestion": "s"}]
+    says = _refused(_run(tmp_path, _stub_gh(tmp_path), findings=findings))
+    assert "'location' must be a string" in says
+    assert _gh_calls(tmp_path) == []
+
+
 def test_on_your_own_pr_a_diff_with_nothing_to_anchor_on_warns(tmp_path: Path) -> None:
     diff = "diff --git a/a.py b/b.py\nsimilarity index 100%\nrename from a.py\nrename to b.py\n"
     env = _stub_gh(tmp_path, heads=[_answer(author={"login": "rev"})], diff=diff)

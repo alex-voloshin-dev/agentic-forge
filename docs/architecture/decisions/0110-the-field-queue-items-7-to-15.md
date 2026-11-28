@@ -17,6 +17,9 @@ gets a pack).
 >
 > **Amended 2026-11-27:** the merge gates read review threads past the first 100, up to 1,000. See
 > [the second amendment](#amendment-2026-11-27-the-gates-read-review-threads-past-the-first-100) below.
+>
+> **Amended 2026-11-28 (field item 12, thread f54c250c):** `af.py pr-review` takes a finding with no `location`. See
+> [the third amendment](#amendment-2026-11-28-a-finding-with-no-location) below.
 
 ## Context
 
@@ -252,3 +255,22 @@ PR with a long review history stayed held as "truncated" for good. The thread li
   reach, and a `hasNextPage` there still holds the watcher's gate (ADR 0103). The scheduler's `parse_head` read needs
   no threads and asks for no pages.
 
+## Amendment 2026-11-28: a finding with no location
+
+**The gap (field item 12, thread f54c250c).** `pr_review.parse_findings` refused a finding without a `location`
+("finding N needs a 'location' (file:line)"), so a finding about the PR description, which has no file, could not be
+posted at all. The rest of the path already handled one: the body lists any finding that is not inline, and the first
+amendment's hold thread opens with `Finding without a file:line.` when the location does not parse.
+
+**Decision.** A `location` left out, `null`, or blank (only whitespace) is accepted and kept as `""` on the `Finding`.
+Such a finding is never placed inline: its placement is `{"location": "", "inline": false, "reason": "the finding has
+no location"}`. The body lists it as usual, headed `**<severity>** · _no location_` (an empty code span would render
+as two backticks). On one's own PR, with a `changes` verdict and `--event request-changes`, it gets a hold thread like
+any body finding: `parse_location("")` is None, so `_hold_anchor` puts it on the fallback anchor with the
+`Finding without a file:line.` opening, and `threads[]` carries it with `location: ""`. With no line to anchor on,
+the usual `NO_ANCHOR_WARNING` applies. A `location` that is present but not a string (a number, a list, an object, a
+boolean) is still refused, now as "'location' must be a string (file:line), or left out". The 500-character cap is
+unchanged. Every other finding, and the JSON `af.py pr-review` prints for it, is unchanged.
+
+**Not changed.** The `review.md` handoff schema (`handoff.py`) still requires `location` on a finding; this amendment
+covers the `--findings-json` input of `af.py pr-review` only.

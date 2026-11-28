@@ -108,8 +108,11 @@ What it does, in order:
 
 1. Validates the findings (`pr_review.parse_findings`): an array, or an object with `findings`
    and optionally `verdict` and `summary`; each finding needs `severity` (`blocker`, `major`,
-   `minor`, `nit`), `location`, `issue` (or `description`) and `suggestion` (or `fix`); `evidence`
-   is optional; at most 200. With no `verdict` it is derived (any blocker or major is `changes`),
+   `minor`, `nit`), `issue` (or `description`) and `suggestion` (or `fix`); `location` and
+   `evidence` are optional; at most 200. A `location` left out, `null` or blank is a finding about
+   the PR as a whole (its description, say): kept as `""`, placed in the body only with the reason
+   `the finding has no location`, and headed `_no location_` where a location would be. Any other
+   non-string `location` is refused (field item 12). With no `verdict` it is derived (any blocker or major is `changes`),
    and a given `approve` over a blocker or major is refused. `--head` must be a full commit id.
    All this happens before `gh` is asked anything.
 2. Resolves `owner/name` from the checkout's `origin` (`connectors.remote_slug`), then reads the

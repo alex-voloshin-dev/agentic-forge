@@ -7,6 +7,16 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Fixed
+
+- **`af.py pr-review` takes a finding with no `location`** (field item 12, thread f54c250c; ADR 0110, amendment
+  2026-11-28). A finding about the PR description has no file, and `pr_review.parse_findings` refused it ("finding N
+  needs a 'location' (file:line)"), so it could not be posted. Now a `location` left out, `null` or blank is kept as
+  `""`: the finding goes into the body only (placement reason `the finding has no location`, headed `_no location_`),
+  and on one's own PR a `changes` review also posts it as a hold thread opening with `Finding without a file:line.` on
+  the fallback anchor. A `location` that is present but not a string is still refused. The code-review skill says a
+  finding with no file leaves `location` out.
+
 ## [2026.11.21] - 2026-11-27
 
 Field item 6, the rest: harder Tier-2 cases for four roles (no tier moves), the `reader` role (the `clerk` deferred),

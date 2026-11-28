@@ -78,7 +78,8 @@ Follow [multi-aspect-review.md](../../patterns/multi-aspect-review.md):
    next phase cannot read (ADR 0096).
    **For a pull request**, post the review on GitHub instead of writing `review.md` (which stays
    the output for a local diff and the spine). Never hand-build a `gh api .../reviews` call. Write
-   the findings as JSON to a file (an array, or `{"verdict", "summary", "findings"}`), then:
+   the findings as JSON to a file (an array, or `{"verdict", "summary", "findings"}`). A finding
+   with no file (about the PR description, say) leaves `location` out; it goes in the body. Then:
 
    ```bash
    python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" pr-review --repo . --pr <n> --head <sha> --findings-json <file> --out <payload-file> --event request-changes
@@ -110,7 +111,8 @@ review — it critiques, it does not edit.
 ## Definition of done
 
 - One explicit verdict, aggregating all aspects (any blocker/major ⇒ changes).
-- Every finding carries severity, location, and a concrete fix; findings verified, not guessed.
+- Every finding carries severity, location (left out only when no file is involved, such as the
+  PR description), and a concrete fix; findings verified, not guessed.
 - `review.md` validates against the review handoff schema, or, for a PR, the review was built
   by `af.py pr-review` for the head that was reviewed and posted with its printed command. No
   code modified.
