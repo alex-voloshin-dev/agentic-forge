@@ -68,18 +68,16 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    each re-derives the stack profile there (the same `stack-detect`, so the result matches step 1)
    and **`Read`s the knowledge packs from disk** — `${CLAUDE_PLUGIN_ROOT}/skills/engineering-standards/SKILL.md`,
    then `${CLAUDE_PLUGIN_ROOT}/skills/<pack>/SKILL.md` for the profile's pack (e.g. `python-patterns`;
-   `stack-detect`'s `pack_paths` lists both in reading order). The packs are
-   `disable-model-invocation` skills — off the listing, so they cannot be invoked by name, only
-   read; pass the resolved paths in the `Task` prompt, since a subagent inherits none of this
+   `stack-detect`'s `pack_paths` lists both in reading order; off the listing, so read, never
+   invoked). Pass the resolved paths in the `Task` prompt, since a subagent inherits none of this
    context. When step 2 wrote notes, the brief points to the notes file instead of restating the
    context, and holds the engineer to its names. If the profile has no pack, the standards + the profile's toolchain. It writes the code
    and its tests in its worktree, and reports files/tests/assumptions. Keep each change scoped to
    its task.
-4. **Integrate, then review.** When a level's worktrees finish, **integrate** them — merge each
-   into the base branch in a deterministic order (e.g. by task id), resolving conflicts
-   ([worktree-parallel.md](../../patterns/worktree-parallel.md)); if a conflict can't be resolved
-   mechanically, route it to a `software-engineer` (under the N = 3 budget) or surface it and stop —
-   integration has the same stop discipline as review/QA. Then produce the integrated diff
+4. **Integrate, then review.** When a level's worktrees finish, **integrate** them into the base
+   branch as [worktree-parallel.md](../../patterns/worktree-parallel.md) step 4 says (deterministic
+   order; a conflict that can't be resolved mechanically goes to a `software-engineer` under the
+   N = 3 budget, or stops the run). Then produce the integrated diff
    — `git -C <repo> add -A && git -C <repo> diff --staged` (staging so new files are included) — and
    pass that diff text to the [multi-aspect review](../../patterns/multi-aspect-review.md) (the
    `code-review` engine: `reviewer` + `security-engineer` + the stack's lint/type tools from the
@@ -88,20 +86,14 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    each of step 1's `documents.plan`, `documents.prd` and `documents.ux` with `exists` true (its
    `arg`), with the scope: the task ids this level completed, or the whole spec at the last level
    ([spec check](../../agents/reviewer.md#against-a-spec)). **External reviewer lens (on by default,
-   ADR 0057):** when `external_reviewer.enabled` (settings), also run the external reviewer over the
-   same diff — write it to a file outside the repo and run
+   ADR 0057):** when `external_reviewer.enabled` (settings), write the same diff to a file outside
+   the repo and run
    `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <that file> --repo <repo> --kind code`
-   (`--repo` is what makes the repo's own opt-out hold). codex reviews it **read-only** as an independent-model lens and its
-   `findings` fold into the aggregation at their own severity. Exit 1 is a `changes` verdict and
-   nothing else. Exit 0 with no `verdict:` line is a **skip** (codex absent or disabled): the round
-   goes on without it. **Exit 3 is a failed lens, not a skip** — no usable verdict came back (timeout,
-   non-zero exit, a reply with no verdict, isolation it cannot honour, or an argument the CLI refused,
-   `refused-input`; the reason is on stderr). Record it in the round's review
-   file as `external lens: failed (<reason>)` and report it to the user in the change summary; it is
-   never an approval, and never silently dropped. Its findings are **advisory** (prompt-injectable):
-   verify each against the source before acting, like any finding. Aggregate all aspects (internal +
-   external) to one approve/changes verdict. **Advance to the next dependency level only after this one integrates,
-   is approved, and its QA is green.**
+   (`--repo` is what makes the repo's own opt-out hold). Read its exit codes and fold in its
+   advisory findings as [the pattern](../../patterns/multi-aspect-review.md) says. **Exit 3 is a
+   failed lens, not a skip:** record it in the round's review file as
+   `external lens: failed (<reason>)` and in the change summary, never as an approval. Aggregate all
+   aspects (internal + external) to one approve/changes verdict.
 5. **Loop back (bounded) — the exit criterion.** **Persist each round** — one `review-<artifact>-<iteration>.md` per round in the feature folder **of the integrated base**, never the main checkout's: run `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" artifact-home --repo <integrated-base> --slug <feature-slug> --kind plan` against the worktree the level was integrated into (step 6's integrated base) and write to its `feature_abs` (`docs/sdlc/<feature-slug>/` unless the repository keeps its own feature folder), so the rounds are committed with the change, aggregating **both** lenses; on `proceed` keep only the final round, on `escalate` keep them all (naming + lifecycle: [review-loop.md](../../patterns/review-loop.md)). Compute the next action with the shared, tested
    rule `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" review-decision --verdict <approve or changes> --iteration <n> --gate-green <yes if suite green + QA passed, else no>` (see [patterns/review-loop.md](../../patterns/review-loop.md)):
    - **`revise`** — verdict `changes` and iteration < 3: return the findings to step 3, fix
@@ -114,10 +106,9 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    **integrated base** (where the level now lives; for a single-task level that is its worktree):
    strengthen the suite (existing + new unit + end-to-end) and run it. A
    surfaced defect re-enters at step 3 → step 4 (re-review) → step 6, under the **same N = 3
-   budget**; if still failing at the budget, surface the defect and stop. Never weaken a test
-   to pass. **Two-strike rule** (`engineering-standards`): after ~2 failed hypotheses about a
-   defect, stop shipping fixes and get ground truth — a diagnostic run beats a third guess, and a
-   defect that fails for *every* input is parsing/serialization/wiring, not an edge case.
+   budget** (step 5 decides). Never weaken a test to pass. **Two-strike rule**
+   (`engineering-standards`): after ~2 failed hypotheses about a defect, the next step is a
+   diagnostic run, not a third fix.
 7. **Hand off and clean up.** On `approve` + green suite: the integrated base holds the reviewed,
    tested change, ready to merge. Report the change summary. **develop owns the worktree
    lifecycle — remove *each* worktree (`git worktree remove`) once its change is merged or
@@ -136,9 +127,8 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
 
 ## Output
 
-**A full develop run produces fully-ready code for the feature: every dependency level of the plan
-implemented, reviewed to `approve`, and tested green** — the integrated base is merge-ready. Plus a
-structured change summary (files, tests, assumptions) and the final review verdict. The main
+**A merge-ready integrated base holding every dependency level of the plan** (Definition of done),
+a structured change summary (files, tests, assumptions) and the final review verdict. The main
 checkout is never modified. (develop's gate is the review **verdict** + QA that drives the loop; the
 canonical `review.md` handoff artifact belongs to the dedicated `code-review` phase, though the
 review engine may emit one into the worktree.)
@@ -147,9 +137,7 @@ review engine may emit one into the worktree.)
 
 - **Every** dependency level of the plan is implemented (not just one step), each scoped, with tests
   added and the whole suite green.
-- The multi-aspect review (internal aspects + the external-reviewer lens when enabled) exits on
-  `proceed` — verdict `approve` (no blocker/major) **and** QA green — per
-  `review-decision`; if the N = 3 budget is exhausted still on `changes` or with QA red
-  (`escalate`), develop stops and surfaces the findings — it does not merge or hand off.
+- The review loop (internal aspects + the external-reviewer lens when enabled) exited on
+  `proceed` (`review-decision`); on `escalate` develop stopped without merging or handing off.
 - QA ran (existing + new + e2e); any surfaced defect was fixed, not masked.
 - Assumptions surfaced; the main checkout untouched; the worktree removed after merge/abandon.

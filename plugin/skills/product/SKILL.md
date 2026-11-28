@@ -7,9 +7,8 @@ allowed-tools: Read, Grep, Glob, Bash, Task, Write
 # Product (phase workflow)
 
 The product phase of the SDLC spine: decide *what to build and why*, turning a research brief
-into a PRD the `architecture` phase consumes. This is the conversational phase — elicit what's
-missing from the user rather than inventing it, *when there is a user*: a headless run has none,
-so there the gaps become stated assumptions in the PRD, flagged in the summary.
+into a PRD the `architecture` phase consumes. It is the conversational phase: step 4 says when
+to ask and when to assume.
 
 **Scope: it creates new PRDs in its own format and amends existing ones in theirs.** A new PRD is
 `prd.md` with the YAML header below, validated by `handoff-load`. An existing PRD is changed in
@@ -75,8 +74,7 @@ acceptance criteria, user stories — or when a live PRD's requirements change (
 5. **Write the PRD.** Produce `prd.md` (frontmatter `type`, `feature`, `status`, `goals`, `non_goals`, `metrics`,
    `acceptance`, and `review_decision: revise` until the loop exits; body = context + user stories; **valid YAML — quote any value containing a colon**,
    e.g. an acceptance criterion naming `{"high": 0}`, or the whole artifact fails to parse for every
-   downstream phase) at `documents.prd.abs`; validate it (the read-back below). Keep every requirement traceable to
-   the brief.
+   downstream phase) at `documents.prd.abs`.
    Then **read the file back** — `documents.prd.commands.handoff_load.shell`, the printed form of `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" handoff-load --path <path> --type prd` — and fix whatever it reports: this reads the file, so it sees the YAML you typed, and a single
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
    next phase cannot read (ADR 0096).
@@ -94,8 +92,7 @@ acceptance criteria, user stories — or when a live PRD's requirements change (
    [adversarial-review.md](../../patterns/adversarial-review.md), bounded by
    [review-loop.md](../../patterns/review-loop.md)) — `revise` (loop back and fix worst-first),
    `escalate` (still `changes` at N = 3 → **commit nothing; mark the feature PR a draft** (the merge gate already refuses a draft), set the artifact's `review_decision` to `escalate` (never touch its `status`, the repo's lifecycle field), surface the unresolved gaps and stop; that field is what makes "don't hand off" enforceable — the file is already on disk), or
-   `proceed` (**commit this phase's artifact and push — opening or updating the feature PR per [doc-delivery](../../patterns/doc-delivery.md)**; `approve` **and** the PRD validates → the doc is done). Don't hand off a PRD with
-   untestable acceptance criteria.
+   `proceed` (**commit this phase's artifact and push — opening or updating the feature PR per [doc-delivery](../../patterns/doc-delivery.md)**; `approve` **and** the PRD validates → the doc is done).
 
 ## Output
 
@@ -112,7 +109,6 @@ review round beside it.
 - `prd.md` validates against the prd handoff schema (goals + acceptance present).
 - Non-goals and success metrics are stated; user stories cover the goals.
 - Requirements trace to the research brief; ambiguities were elicited, not invented.
-- A bounded skeptic pass checked acceptance-criteria testability and metric measurability.
 - Only product requirements — no technical design or code.
 - In amend mode: the PRD keeps its own format (no YAML added to a foreign one, no `status` or
   metadata rewritten unasked), the diff holds only the requested change and what it forces, and the

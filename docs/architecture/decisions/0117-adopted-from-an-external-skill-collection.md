@@ -109,6 +109,44 @@ the integrated review, and tokens and time per level, with and without notes) ne
 the instruction meanwhile (`tests/test_parallel_exploration_notes.py`). `eval.yml` runs its live Tier-3 scenarios by
 name and does not include this one; changing the workflow is the maintainer's call.
 
+### 3. R4: pruning tests for skill bodies, and a first pass
+
+**The gap.** skill-factory's guide already said that every body line is recurring context, to state what to do and
+why briefly and positively, and (in its `SKILL.md`) to keep one source of truth. It gave no concrete test for what to
+cut. Our four largest bodies (develop, pr-watch, architecture, product, 10-14k characters each) had grown by
+accretion.
+
+**The tests**, now in `.claude/skills/skill-factory/references/skill.md` ("Pruning tests"), with a pointer from the
+build step: the **branch rule** (inline what every run needs; what only some runs reach goes behind a pointer that
+says when to load it); a **completion criterion per step**; **leading words** (the compact term the model knows,
+not a sentence defining it); **the environment is the cache** (do not restate a command's output, a file the step
+reads anyway, a validator's error); **sediment** (a workaround for a fixed bug, a removed behaviour, a field story
+whose rule stands alone: keep the rule and its ADR number); **no-op sentences** (would a run act differently
+without it?). The guard on all of them: pruning removes words, never rules; each rule ends up in exactly one place
+(a step, the Definition of done, or a reference), and wording a test pins as a contract stays. skill-factory's Tier-2
+case 1 gains one assertion (each step of the new skill says what finishes it); `tests/test_pruning_guidance.py`
+pins the guide.
+
+**The pass** removed redundancy only, by those tests, and kept every rule and every guard's meaning:
+
+| Skill | Before | After | Removed | What went |
+| --- | ---: | ---: | ---: | --- |
+| develop (after R2 and R3) | 13,887 | 12,592 | 1,295 | the external lens's exit-code semantics (the multi-aspect pattern holds them; develop keeps its own duty to record a failed lens), the integration procedure (worktree-parallel step 4), the systemic-defect hint (engineering-standards), a step-4 sentence and a DoD bullet restating step 5's `proceed`/`escalate`, the Output's restatement of the DoD |
+| pr-watch | 12,247 | 11,808 | 439 | the intro's restated invariants and its motivating count (in the roadmap), autonomous step 2's copy of "Conflicts", the observed `gh pr merge` failure (ADR 0065's evidence; rule and reason kept) |
+| architecture | 10,500 | 10,014 | 486 | step 5's double mention of the read-back, step 6's closing sentence (it restated step 5's checks, which `--gate-green` already reads), the Output's copy of the DoD's placement rule, a DoD bullet restating the first and step 6 |
+| product | 10,348 | 9,961 | 387 | the intro's copy of step 4's ask-or-assume rule, step 5's double read-back and traceability line (DoD and step 6 hold it), step 6's closing sentence, a DoD bullet restating the first and step 6 |
+
+Characters are Python `len` of the whole `SKILL.md`. No description changed. Before each removal the pinned wording
+was inventoried: every string literal in `tests/` that occurred in the four bodies was listed before and after, and
+the only ones lost were three coincidental matches (`refused-input`, `integration`, `disable-model-invocation`)
+whose tests read other files. The pr-watch test that requires the fix-commit-push-reply-resolve order and the
+stop-on-a-failed-push sentence in both fix mode and autonomous mode pins a contract, so both copies stayed. No
+branch was moved behind a reference in this pass: pr-watch's autonomous mode is the one candidate, and moving it
+changes what its Tier-2 cases load; that waits for a measured run.
+
+**Gated how.** As the brief proposed: Tier-3 `spine` for develop, Tier-3 `product-inception` for product and
+architecture, pr-watch's own Tier-2 and its SKILL.md checks. Not yet run live.
+
 ## Not adopted
 
 From the same brief, with the reason for each:
@@ -132,3 +170,5 @@ From the same brief, with the reason for each:
 - Until Tier-2 cases 6 to 8 run, the folded check is unmeasured.
 - A parallel level costs one `reader` session and one small file before its fan-out, and each engineer's brief
   gets shorter. A one-task level pays nothing.
+- The four largest bodies are 2,607 characters shorter, loaded on every run of those skills. skill-factory
+  now asks the same of every new body.

@@ -45,8 +45,29 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     session cannot fan out (no `Task` tool, the roles not registered), so a pass is not yet evidence for the notes.
     `eval.yml`'s live job runs scenarios by name and does not include it. Tier-0 pins the instruction
     (`tests/test_parallel_exploration_notes.py`).
+- **Pruning tests in skill-factory's skill guide** (R4, ADR 0117), beside what it already had (recurring cost, brief
+  positive instructions, one source of truth): the branch rule (what only some runs reach goes behind a pointer), a
+  completion criterion per step, leading words, the environment as cache (do not restate what a command or a file
+  shows), sediment, and no-op sentences. Pruning removes words, never rules; wording a test pins as a contract stays.
+  The build step points at them, skill-factory's Tier-2 case 1 gains an assertion (each step of the new skill says
+  what finishes it), and `tests/test_pruning_guidance.py` pins the guide.
 
 ### Changed
+
+- **The four largest skill bodies are 2,607 characters shorter** (R4, ADR 0117), redundancy only: no rule, guard or
+  description changed, and each rule now sits in one place.
+  - **develop** 13,887 to 12,592 (after R2/R3; −1,295): the external lens's exit codes and the integration procedure
+    point at their patterns, the systemic-defect hint stays in engineering-standards, and the step and DoD copies of
+    step 5's exit rule are gone.
+  - **pr-watch** 12,247 to 11,808 (−439): the intro's restated invariants and its motivating count, autonomous step
+    2's copy of "Conflicts", and the observed `gh pr merge` failure (now a pointer to ADR 0065). The fix-order and
+    failed-push sentences stay in both modes, because a test pins them there as a contract.
+  - **architecture** 10,500 to 10,014 (−486) and **product** 10,348 to 9,961 (−387): double read-back mentions,
+    closing sentences that restated the exit rule, an Output that restated the DoD, and a DoD bullet that restated
+    the first. architecture's closing sentence restated step 5's traceability and alternatives checks, which the loop's
+    `--gate-green` already reads.
+  - **Checked:** every `tests/` string literal found in the four bodies was listed before and after; the three lost
+    were coincidental matches read from other files.
 
 - **The `--claude-md` workspace test counts every fixture of a case**, not only the first: reviewer cases 6 to 8
   carry a diff and a plan.
