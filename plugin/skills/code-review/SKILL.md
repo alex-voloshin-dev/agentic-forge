@@ -32,14 +32,18 @@ Follow [multi-aspect-review.md](../../patterns/multi-aspect-review.md):
    gives `<sha>` and `<base>`. Then `git fetch origin <base> pull/<n>/head` and review
    `git diff origin/<base>...<sha>`: that commit, not the branch, which can move while you review.
    **Find the spec.** With the feature's slug known (named, or passed by `develop`), run
-   `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" artifact-home --repo <repo> --slug <feature-slug> --kind plan`;
+   `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" artifact-home --repo <tree> --slug <feature-slug> --kind plan`;
    each of `documents.plan`, `documents.prd` and `documents.ux` with `exists` true is the spec.
+   `<tree>` is the code as it stands after the change: the repo for a local diff; **for a pull
+   request, a detached worktree of the reviewed head** (`git worktree add --detach <dir> <sha>`,
+   the command the trial merge below uses; remove it after the review), so a spec the PR adds or
+   changes is read as the PR has it.
 2. **Fan out** one reviewer per aspect (independent, structured findings —
    `severity`, `location`, `issue`, `suggestion`, `evidence`; see
    [patterns/fan-out-fan-in.md](../../patterns/fan-out-fan-in.md)):
    - **correctness / reuse** → [`reviewer`](../../agents/reviewer.md) role; when step 1 found a
-     spec, pass the spec path(s) to the reviewer in its prompt (each document's `arg`) with the
-     scope, the whole spec unless the caller (develop or the user) names the tasks the change
+     spec, pass the spec path(s) to the reviewer in its prompt (each document's `arg`) and
+     `<tree>`, the source it judges coverage against, with the scope, the whole spec unless the caller (develop or the user) names the tasks the change
      implements, so it runs the
      [spec check](../../agents/reviewer.md#against-a-spec);
    - **security** → [`security-engineer`](../../agents/security-engineer.md) role;

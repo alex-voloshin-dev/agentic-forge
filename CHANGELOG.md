@@ -14,12 +14,18 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
 - **Review checks a change against its spec** (R2, ADR 0117). When a plan, PRD or ux-spec exists for the change, the
   correctness `reviewer` also reports requirements missing or partial, behaviour not asked for, and requirements
   implemented wrong, each finding quoting the spec line it rests on.
+  - **Against the resulting tree.** Coverage is judged against the source as it stands after the change, which the
+    reviewer reads (develop: the integrated base; code-review: the repo, or a detached worktree of the PR's reviewed
+    head). A requirement met by code the diff did not touch is met, so a resumed run or a follow-up PR is not told
+    the rest of the spec is missing; the diff is used to find added behaviour and regressions.
   - **One source.** The three questions, the scope rule and the severities live in `plugin/agents/reviewer.md`
     ("Against a spec"). Missing, partial or wrong is `major` at least; behaviour not asked for is `major` when the
     spec defers or excludes it or it changes a public contract, else `minor`.
   - **Who passes what.** `code-review` resolves the spec with `af.py artifact-home --kind plan` (each of
     `documents.plan`, `documents.prd`, `documents.ux` that exists) and passes the path(s) with the whole spec in
-    scope, unless the caller (develop or the user) names the tasks the change implements.
+    scope, unless the caller (develop or the user) names the tasks the change implements. For a pull request it runs
+    `artifact-home` against the worktree of the pinned head, so a spec the PR adds or changes is read as the PR has
+    it.
   - **Cumulative in develop.** develop records the run's starting revision (`<start>`) before the first level, and
     every review reads the integrated tree's diff from it (`git diff --staged <start>`), so earlier levels' work is
     in the diff. After an intermediate level the reviewer gets `plan.md` with the tasks completed so far (that
@@ -31,9 +37,11 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     folded check missing what it should catch.
   - **Evals first.** Reviewer Tier-2 cases 6 (an acceptance criterion missing), 7 (a deferred feature implemented
     early), 8 (a level-1 diff whose later requirements are not due) and 9 (a cumulative level-2 diff: T1's code from
-    level 1 is not "not asked for", T3 due later is not "missing"), with their plans as `tree/` fixtures. Cases 8 and
-    9 add the new field after `done`, so an approve case carries no positional API break. Tier-0: `tests/test_spec_compliance_review.py` pins the orchestrators' instruction and the role's
-    checks. Not yet run live.
+    level 1 is not "not asked for", T3 due later is not "missing") and 10 (a follow-up change implementing only T2,
+    T1 present in unchanged source: not "missing"), with their plans as `tree/` fixtures. Cases 8 and 9 add the new
+    field after `done`, so an approve case carries no positional API break. Tier-0:
+    `tests/test_spec_compliance_review.py` pins the orchestrators' instruction and the role's checks. Not yet run
+    live.
 - **Exploration notes before a parallel develop level** (R3, ADR 0117). Worktrees keep parallel edits apart but not
   their meaning: two tasks can each add a field for the same thing under different names and still merge cleanly.
   - **The step.** When a level has more than one task, one `reader` gathers the code context the tasks share
@@ -47,9 +55,9 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
   - **Where.** The procedure is in `plugin/patterns/worktree-parallel.md` ("Exploration notes"); `develop` steps 2-3
     and `fan-out-fan-in.md` point to it.
   - **Tier-3 `parallel-names`.** One `develop` phase on a plan whose one level holds two tasks that both need a
-    "blocked" state, which the plan says is a field on `Task`. The checkpoints are deterministic: one `Task` field naming `block` (read with `ast`), a
-    runtime probe of `block()` / `list(include_blocked=False)` / `complete()` / `unblock()` the model cannot edit, and
-    the suite green. Stub tests show two names failing while the suite stays green. **Limit:** the Tier-3 develop
+    "blocked" state, which the plan says is a field on `Task`. The checkpoints are deterministic: one `Task` field
+    naming `block` (read with `ast`), a runtime probe of `block()` / `list(include_blocked=False)` / `complete()` /
+    `unblock()` the model cannot edit, and the suite green. Stub tests show two names failing while the suite stays green. **Limit:** the Tier-3 develop
     session cannot fan out (no `Task` tool, the roles not registered), so a pass is not yet evidence for the notes.
     `eval.yml`'s live job runs scenarios by name and does not include it. Tier-0 pins the instruction
     (`tests/test_parallel_exploration_notes.py`).
@@ -68,7 +76,8 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     point at their patterns, the systemic-defect hint stays in engineering-standards, and the step and DoD copies of
     step 5's exit rule are gone.
   - **pr-watch** 12,247 to 11,846 (−401): the intro's restated invariants and its motivating count, autonomous step
-    2's copy of "Conflicts" (now a pointer that keeps "an autonomous-mode start is the ask"), and the observed `gh pr merge` failure (now a pointer to ADR 0065). The fix-order and
+    2's copy of "Conflicts" (now a pointer that keeps "an autonomous-mode start is the ask"), and the observed
+    `gh pr merge` failure (now a pointer to ADR 0065). The fix-order and
     failed-push sentences stay in both modes, because a test pins them there as a contract.
   - **architecture** 10,500 to 10,014 (−486): a double read-back mention, a closing sentence that restated step 5's
     traceability and alternatives checks (which the loop's `--gate-green` already reads), an Output that restated
@@ -80,10 +89,10 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
   - **Checked:** every `tests/` string literal found in the four bodies was listed before and after; the three lost
     were coincidental matches read from other files.
 
-- **The `--claude-md` workspace test counts every fixture of a case**, not only the first: reviewer cases 6 to 9
-  carry a diff and a plan.
-- **The eval runbook's on-demand quality suite is about 440 agent sessions** (175 role sessions): the reviewer has
-  nine cases.
+- **The `--claude-md` workspace test counts every fixture of a case**, not only the first: reviewer cases 6 to 10
+  carry a diff, a plan and (case 10) source files.
+- **The eval runbook's on-demand quality suite is about 445 agent sessions** (180 role sessions): the reviewer has
+  ten cases.
 
 ### Changed
 

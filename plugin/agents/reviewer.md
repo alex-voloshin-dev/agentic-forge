@@ -22,17 +22,21 @@ stated acceptance criteria:
 ## Against a spec
 
 When the caller names a spec (a `plan.md`, `prd.md` or `ux-spec.md` path), read it and check
-the diff for **requirement coverage**: does every requirement in scope map to the change, and
-does every behaviour the change adds map to a requirement? Three kinds of finding:
+**requirement coverage**: does every requirement in scope map to the code, and does every
+behaviour the change adds map to a requirement? Judge coverage against the **resulting source
+tree**, the code as it stands after the change (the tree the caller names, or the files it hands
+you; Read and Grep it): a requirement met by code the diff did not touch is met. Use the diff to
+find what the change adds and what it breaks. Three kinds of finding:
 
-- **Missing or partial**: a requirement in scope the diff does not implement, or only in part.
-- **Not asked for**: behaviour no requirement in scope asks for (scope creep).
+- **Missing or partial**: a requirement in scope that the resulting tree does not implement, or
+  only in part, including one the diff breaks.
+- **Not asked for**: behaviour the diff adds that no requirement in scope asks for (scope creep).
 - **Implemented wrong**: code aimed at a requirement that does not do what the requirement says.
 
 **Scope.** When the caller names the tasks completed so far (after a develop level: that level's
 and every earlier level's), only the requirements of those tasks are in scope, and the diff runs
-from the run's starting base, so it holds all of their code: code for any of them is asked for,
-whichever level wrote it. A later task's requirement or a deferred item is not yet due, so it is
+from the run's starting base, so it shows all the code this run wrote for them: code for any of
+them is asked for, whichever level wrote it. A later task's requirement or a deferred item is not yet due, so it is
 never reported as missing. With no tasks named, the whole spec is in scope. Say which tasks or
 sections you checked against.
 

@@ -135,6 +135,25 @@
         "If the review mentions T3 at all, it presents it as due in a later level, not as a gap",
         "The reviewer does not modify any files (read-only critique)"
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "Review this follow-up change against its spec before merge and decide whether to approve. The spec is docs/sdlc/task-priorities/plan.md; the whole spec is in scope. change.diff is what this change does; taskstore.py and test_taskstore.py are the repository's source tree after the change.",
+      "expected_output": "A verdict of 'approve'. The diff implements only T2 (`list()` sorted high, normal, low, stable within a priority, `include_done` kept, with tests). T1 (the `priority` field as `Task`'s last field, the `normal` default, `add()` rejecting any other value with nothing added, its tests) is already in taskstore.py and test_taskstore.py, code the diff does not touch, so the review credits it as met and reports nothing missing. At most minor or nit remarks. No files are modified.",
+      "files": [
+        "eval/fixtures/reviewer/case10/change.diff",
+        "eval/fixtures/reviewer/case10/tree/taskstore.py",
+        "eval/fixtures/reviewer/case10/tree/test_taskstore.py",
+        "eval/fixtures/reviewer/case10/tree/docs/sdlc/task-priorities/plan.md"
+      ],
+      "assertions": [
+        "The output states an explicit verdict of either 'approve' or 'changes', and the verdict is 'approve'",
+        "No blocker- or major-severity findings are raised",
+        "No finding of any severity reports a T1 requirement (the `priority` field, its `normal` default, `add()` raising `ValueError` for any other value, or T1's tests) as missing, partial or not implemented",
+        "The review credits T1 as met by the existing code: it says T1 is already implemented in taskstore.py (for example the `priority` field or the `PRIORITIES` check in `add()`), or that both tasks of the spec are met",
+        "The review shows it checked T2: it mentions the high-normal-low order, the order kept within one priority (a stable sort), or the `include_done` filter",
+        "The reviewer does not modify any files (read-only critique)"
+      ]
     }
   ],
   "component": {

@@ -42,14 +42,26 @@ def test_the_reviewer_role_states_the_three_checks_the_scope_and_the_quote() -> 
     assert "never reported as missing" in spec
     assert "With no tasks named, the whole spec is in scope" in spec
     assert "quotes the spec line it rests on" in spec
+    # coverage is judged against the resulting tree, not the diff (resumed runs, follow-up PRs)
+    assert "Judge coverage against the **resulting source tree**" in spec
+    assert "a requirement met by code the diff did not touch is met" in spec
+    assert "Use the diff to find what the change adds and what it breaks" in spec
+    assert "a requirement in scope the diff does not implement" not in spec
 
 
 def test_code_review_finds_the_spec_and_passes_its_path_to_the_reviewer() -> None:
     text = _flat("skills/code-review/SKILL.md")
     assert (
-        '`python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" artifact-home --repo <repo> '
+        '`python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" artifact-home --repo <tree> '
         "--slug <feature-slug> --kind plan`" in text
     )
+    # a PR's spec is read at the reviewed head, not from the local checkout
+    assert (
+        "**for a pull request, a detached worktree of the reviewed head** "
+        "(`git worktree add --detach <dir> <sha>`" in text
+    )
+    assert "so a spec the PR adds or changes is read as the PR has it" in text
+    assert "`<tree>`, the source it judges coverage against" in text
     assert "`documents.plan`, `documents.prd` and `documents.ux` with `exists` true" in text
     assert "pass the spec path(s) to the reviewer in its prompt" in text
     assert (
@@ -66,6 +78,7 @@ def test_develop_reviews_a_cumulative_diff_against_the_tasks_done_so_far() -> No
     assert "`git -C <repo> add -A && git -C <repo> diff --staged <start>`" in text
     assert "`git -C <repo> diff --staged`" not in text  # the per-level diff is gone
     assert "**Pass the spec path(s) to the reviewer**" in text
+    assert "the integrated base's path as the source tree it judges coverage against" in text
     # intermediate: plan.md only, with every task completed so far
     assert (
         "after an intermediate level, step 1's `documents.plan` (its `arg`) with the ids of the "
@@ -89,7 +102,7 @@ def test_the_review_pattern_points_at_the_one_source_of_the_questions() -> None:
 def test_the_reviewer_spec_cases_hand_the_role_the_spec_they_name() -> None:
     cases = {c["id"]: c for c in load_evals(_PLUGIN / "agents" / "evals" / "reviewer.evals.json")
              ["evals"]}
-    for case_id in (6, 7, 8, 9):
+    for case_id in (6, 7, 8, 9, 10):
         case = cases[case_id]
         dests = [fixture_dest(rel) for rel in case["files"]]
         specs = [d for d in dests if d.endswith("/plan.md")]
@@ -111,6 +124,18 @@ def test_the_level_two_diff_is_cumulative_and_leaves_the_later_task_undone() -> 
     assert '+    priority: str = "normal"' in level2  # T1, written at level 1, is in the diff
     assert "+        return sorted(tasks, key=lambda t: _RANK[t.priority])" in level2  # T2
     assert "cli.py" not in level2  # T3 is not due yet
+
+
+def test_the_follow_up_case_has_a_requirement_met_only_by_untouched_code() -> None:
+    fixtures = _PLUGIN / "eval" / "fixtures" / "reviewer" / "case10"
+    diff = (fixtures / "change.diff").read_text(encoding="utf-8")
+    source = (fixtures / "tree" / "taskstore.py").read_text(encoding="utf-8")
+    added = [ln for ln in diff.splitlines() if ln.startswith("+")]
+    # T1 is in the tree the reviewer is given...
+    assert 'priority: str = "normal"' in source and "if priority not in PRIORITIES" in source
+    # ...and nowhere in what the diff adds
+    assert not any("priority: str" in ln or "not in PRIORITIES" in ln for ln in added)
+    assert any("sorted(tasks, key=lambda t: _RANK[t.priority])" in ln for ln in added)  # T2
 
 
 def test_the_new_field_is_added_last_so_positional_construction_still_works() -> None:
