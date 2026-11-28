@@ -17,7 +17,8 @@ deferred:
 # Plan: blocked tasks
 
 Input to the `develop` phase for the taskstore fixture repo. T1 and T2 have no dependency on each
-other, so they form one level and run in parallel. Both read or write whether a task is blocked.
+other, so they form one level and run in parallel. Both read or write whether a task is blocked,
+which is a field on `Task`.
 
 - **T1**: `TaskStore.block(task_id)` marks a task as blocked and `TaskStore.unblock(task_id)`
   clears it; both raise `KeyError` for an unknown id, as `complete()` does. `complete()` raises

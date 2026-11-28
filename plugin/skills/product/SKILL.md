@@ -109,6 +109,7 @@ review round beside it.
 - `prd.md` validates against the prd handoff schema (goals + acceptance present).
 - Non-goals and success metrics are stated; user stories cover the goals.
 - Requirements trace to the research brief; ambiguities were elicited, not invented.
+- Every acceptance criterion is testable and every success metric measurable.
 - Only product requirements — no technical design or code.
 - In amend mode: the PRD keeps its own format (no YAML added to a foreign one, no `status` or
   metadata rewritten unasked), the diff holds only the requested change and what it forces, and the

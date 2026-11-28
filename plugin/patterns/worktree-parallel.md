@@ -29,8 +29,10 @@ parallelism (a single chain) degrades to the plain one-worktree flow — no orch
    order** (e.g. by task id), resolving conflicts as they surface — integration is where cross-task
    conflicts live, so it is explicit, not silent. If a conflict can't be resolved mechanically,
    route it back to the task's `software-engineer` (bounded by the review loop's N = 3) or surface
-   it and stop — the same stop discipline as review/QA. Then hold the merged code against the
-   notes' names table: two names for one thing is fixed before the review.
+   it and stop — the same stop discipline as review/QA. Then check the names: compare the
+   out-of-table names each engineer reported, and the new identifiers in the merged diff, against
+   the notes' names table. Two names for one thing goes to a `software-engineer` under the same
+   N = 3 budget, or stops the run, before the review.
 5. **Review the integrated level** with the [multi-aspect review](multi-aspect-review.md); loop back
    (bounded — [review-loop.md](review-loop.md)) on `changes`; run QA. Advance to the next level only
    when this one is integrated, approved, and green.

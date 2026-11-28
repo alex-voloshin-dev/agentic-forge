@@ -18,9 +18,11 @@ targets (docs, design) use [adversarial-review.md](adversarial-review.md) / `dee
 | **Style / lint / warnings** | formatter, linter, type, and compiler warnings | deterministic tools first (run them), then `reviewer` for what tools miss |
 
 **The spec check rides on the correctness aspect.** When a plan, PRD or ux-spec exists for the
-change, the orchestrator passes its path(s) to the correctness `reviewer`, with the scope: the
-task ids an intermediate develop level completed, or the whole spec at final integration and in
-`code-review`. The reviewer then also reports requirements missing or partial, behaviour not asked
+change, the orchestrator passes its path(s) to the correctness `reviewer`, with the scope. After an
+intermediate develop level that is `plan.md` with the tasks completed so far (this level's and
+every earlier one's), over a diff from the run's starting base; at the last level, and in
+`code-review` unless the caller names tasks, the whole spec (plan, PRD, ux-spec). The reviewer then
+also reports requirements missing or partial, behaviour not asked
 for, and requirements implemented wrong, each quoting its spec line; the questions and the
 scope rule live in [reviewer.md](../agents/reviewer.md#against-a-spec). It is not a separate aspect
 until Tier-2 shows the folded check missing what a dedicated lens would catch (ADR 0117).

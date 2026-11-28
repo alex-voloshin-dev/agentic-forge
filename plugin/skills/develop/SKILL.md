@@ -50,6 +50,8 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    **concurrently** (see [worktree-parallel.md](../../patterns/worktree-parallel.md) +
    [worktree.md](../../patterns/worktree.md)); a one-task level (or a plan with no parallelism) is
    the single-worktree case. `git init` + an initial commit first if the target is not yet a git repo.
+   Before the first level, record the base branch's revision as `<start>`
+   (`git -C <repo> rev-parse HEAD`): every review of the run diffs from it.
    **Exploration notes for a level with more than one task:** before its fan-out, one
    [`reader`](../../agents/reader.md) gathers the code context the level's tasks share, and you
    write a notes file outside the repo that also fixes the exact new names (functions, fields,
@@ -78,14 +80,17 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    branch as [worktree-parallel.md](../../patterns/worktree-parallel.md) step 4 says (deterministic
    order; a conflict that can't be resolved mechanically goes to a `software-engineer` under the
    N = 3 budget, or stops the run). Then produce the integrated diff
-   — `git -C <repo> add -A && git -C <repo> diff --staged` (staging so new files are included) — and
+   from the run's start — `git -C <repo> add -A && git -C <repo> diff --staged <start>` (staging so
+   new files are included; from `<start>`, so earlier levels' work is in it) — and
    pass that diff text to the [multi-aspect review](../../patterns/multi-aspect-review.md) (the
    `code-review` engine: `reviewer` + `security-engineer` + the stack's lint/type tools from the
    profile/repo). The LLM reviewers receive the diff as input and need no git access; the lint/type
-   aspect runs the stack tools on the integrated files. **Pass the spec path(s) to the reviewer**:
-   each of step 1's `documents.plan`, `documents.prd` and `documents.ux` with `exists` true (its
-   `arg`), with the scope: the task ids this level completed, or the whole spec at the last level
-   ([spec check](../../agents/reviewer.md#against-a-spec)). **External reviewer lens (on by default,
+   aspect runs the stack tools on the integrated files. **Pass the spec path(s) to the reviewer**
+   ([spec check](../../agents/reviewer.md#against-a-spec)): after an intermediate level, step 1's
+   `documents.plan` (its `arg`) with the ids of the tasks completed so far, this level's and every
+   earlier one's; at the last level, each of `documents.plan`, `documents.prd` and `documents.ux`
+   with `exists` true, with the whole spec in scope. A PRD or ux-spec has no task ids, so it is
+   checked only at the last level. **External reviewer lens (on by default,
    ADR 0057):** when `external_reviewer.enabled` (settings), write the same diff to a file outside
    the repo and run
    `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <that file> --repo <repo> --kind code`

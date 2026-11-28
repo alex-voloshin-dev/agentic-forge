@@ -32,8 +32,13 @@ def test_the_reviewer_role_states_the_three_checks_the_scope_and_the_quote() -> 
     spec = _section("agents/reviewer.md", "Against a spec")
     for kind in ("**Missing or partial**", "**Not asked for**", "**Implemented wrong**"):
         assert kind in spec
-    # the scope rule: a later task's requirement is never a missing one
+    # the scope rule: cumulative over the levels done, and a later task's requirement is never a
+    # missing one
+    assert "When the caller names the tasks completed so far" in spec
+    assert "that level's and every earlier level's" in spec
     assert "only the requirements of those tasks are in scope" in spec
+    assert "the diff runs from the run's starting base" in spec
+    assert "code for any of them is asked for, whichever level wrote it" in spec
     assert "never reported as missing" in spec
     assert "With no tasks named, the whole spec is in scope" in spec
     assert "quotes the spec line it rests on" in spec
@@ -47,14 +52,31 @@ def test_code_review_finds_the_spec_and_passes_its_path_to_the_reviewer() -> Non
     )
     assert "`documents.plan`, `documents.prd` and `documents.ux` with `exists` true" in text
     assert "pass the spec path(s) to the reviewer in its prompt" in text
-    assert "the whole spec unless `develop` named its completed tasks" in text
+    assert (
+        "the whole spec unless the caller (develop or the user) names the tasks the change"
+        in text
+    )
+    assert "When a plan, PRD or ux-spec exists and the slug is known" in text
 
 
-def test_develop_passes_the_spec_path_and_the_completed_tasks_to_the_reviewer() -> None:
+def test_develop_reviews_a_cumulative_diff_against_the_tasks_done_so_far() -> None:
     text = _flat("skills/develop/SKILL.md")
+    # the run's start is recorded once, and every review diffs from it
+    assert "Before the first level, record the base branch's revision as `<start>`" in text
+    assert "`git -C <repo> add -A && git -C <repo> diff --staged <start>`" in text
+    assert "`git -C <repo> diff --staged`" not in text  # the per-level diff is gone
     assert "**Pass the spec path(s) to the reviewer**" in text
-    assert "`documents.plan`, `documents.prd` and `documents.ux` with `exists` true" in text
-    assert "the task ids this level completed, or the whole spec at the last level" in text
+    # intermediate: plan.md only, with every task completed so far
+    assert (
+        "after an intermediate level, step 1's `documents.plan` (its `arg`) with the ids of the "
+        "tasks completed so far, this level's and every earlier one's" in text
+    )
+    # last level: the whole spec; PRD and ux-spec only there
+    assert (
+        "at the last level, each of `documents.plan`, `documents.prd` and `documents.ux` with "
+        "`exists` true, with the whole spec in scope" in text
+    )
+    assert "A PRD or ux-spec has no task ids, so it is checked only at the last level." in text
 
 
 def test_the_review_pattern_points_at_the_one_source_of_the_questions() -> None:
@@ -67,13 +89,32 @@ def test_the_review_pattern_points_at_the_one_source_of_the_questions() -> None:
 def test_the_reviewer_spec_cases_hand_the_role_the_spec_they_name() -> None:
     cases = {c["id"]: c for c in load_evals(_PLUGIN / "agents" / "evals" / "reviewer.evals.json")
              ["evals"]}
-    for case_id in (6, 7, 8):
+    for case_id in (6, 7, 8, 9):
         case = cases[case_id]
         dests = [fixture_dest(rel) for rel in case["files"]]
         specs = [d for d in dests if d.endswith("/plan.md")]
         assert len(specs) == 1, case_id
         assert f"The spec is {specs[0]}" in case["prompt"], case_id
         assert any(d.endswith(".diff") for d in dests), case_id
-    # the intermediate-level case names only the completed task, never the later ones
-    assert "This level completed task T1." in cases[8]["prompt"]
+    # the intermediate-level cases name only the tasks completed so far, never the later ones
+    assert "Tasks completed so far: T1 (this level)." in cases[8]["prompt"]
     assert "T2" not in cases[8]["prompt"] and "T3" not in cases[8]["prompt"]
+    assert "Tasks completed so far: T1 (level 1) and T2 (this level)." in cases[9]["prompt"]
+    assert "T3" not in cases[9]["prompt"]
+    for case_id in (8, 9):
+        assert "from the run's starting base" in cases[case_id]["prompt"]
+
+
+def test_the_level_two_diff_is_cumulative_and_leaves_the_later_task_undone() -> None:
+    fixtures = _PLUGIN / "eval" / "fixtures" / "reviewer"
+    level2 = (fixtures / "case9" / "change.diff").read_text(encoding="utf-8")
+    assert '+    priority: str = "normal"' in level2  # T1, written at level 1, is in the diff
+    assert "+        return sorted(tasks, key=lambda t: _RANK[t.priority])" in level2  # T2
+    assert "cli.py" not in level2  # T3 is not due yet
+
+
+def test_the_new_field_is_added_last_so_positional_construction_still_works() -> None:
+    fixtures = _PLUGIN / "eval" / "fixtures" / "reviewer"
+    for case in ("case8", "case9"):
+        diff = (fixtures / case / "change.diff").read_text(encoding="utf-8")
+        assert '     done: bool = False\n+    priority: str = "normal"\n' in diff, case

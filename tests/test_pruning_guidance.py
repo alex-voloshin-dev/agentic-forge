@@ -44,3 +44,22 @@ def test_the_tier2_contract_asks_for_a_completion_criterion_per_step() -> None:
     cases = json.loads((_FACTORY / "evals" / "evals.json").read_text(encoding="utf-8"))["evals"]
     case1 = next(c for c in cases if c["id"] == 1)
     assert any("says what finishes it" in a for a in case1["assertions"])
+
+
+_SKILLS = Path(__file__).resolve().parents[1] / "plugin" / "skills"
+
+
+def test_the_pruning_pass_kept_the_guards_review_found_at_risk() -> None:
+    # product's --gate-green reads only that prd.md validates, so its testability rule must stay
+    # binding in the Definition of done (review of the first pass, ADR 0117).
+    product = (_SKILLS / "product" / "SKILL.md").read_text(encoding="utf-8")
+    dod = product[product.index("## Definition of done"):]
+    assert "Every acceptance criterion is testable and every success metric measurable." in (
+        " ".join(dod.split())
+    )
+    # pr-watch's Conflicts section resolves "if asked"; autonomous mode keeps saying it is the ask.
+    pr_watch = _flat(_SKILLS / "pr-watch" / "SKILL.md")
+    assert (
+        "resolve it as [Conflicts](#conflicts) says (an autonomous-mode start is the ask), then "
+        "push; do not merge a conflicted PR" in pr_watch
+    )

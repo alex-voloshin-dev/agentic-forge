@@ -1,0 +1,95 @@
+diff --git a/taskstore.py b/taskstore.py
+index 93fcea5..fc8721c 100644
+--- a/taskstore.py
++++ b/taskstore.py
+@@ -8,12 +8,16 @@ from __future__ import annotations
+ from dataclasses import dataclass, field
+ from itertools import count
+ 
++PRIORITIES = ("low", "normal", "high")
++_RANK = {"high": 0, "normal": 1, "low": 2}
++
+ 
+ @dataclass
+ class Task:
+     id: int
+     title: str
+     done: bool = False
++    priority: str = "normal"
+ 
+ 
+ @dataclass
+@@ -21,11 +25,13 @@ class TaskStore:
+     _tasks: list[Task] = field(default_factory=list)
+     _ids: count[int] = field(default_factory=lambda: count(1))
+ 
+-    def add(self, title: str) -> int:
+-        """Add a task and return its id."""
++    def add(self, title: str, priority: str = "normal") -> int:
++        """Add a task and return its id. ``priority`` is one of PRIORITIES."""
+         if not title or not title.strip():
+             raise ValueError("title must be non-empty")
+-        task = Task(id=next(self._ids), title=title.strip())
++        if priority not in PRIORITIES:
++            raise ValueError(f"priority must be one of {PRIORITIES}, got {priority!r}")
++        task = Task(id=next(self._ids), title=title.strip(), priority=priority)
+         self._tasks.append(task)
+         return task.id
+ 
+@@ -38,5 +44,7 @@ class TaskStore:
+         raise KeyError(f"no task with id {task_id}")
+ 
+     def list(self, include_done: bool = False) -> list[Task]:
+-        """Return tasks; open-only by default, insertion order."""
+-        return [t for t in self._tasks if include_done or not t.done]
++        """Return tasks, open-only by default: high, then normal, then low priority, insertion
++        order within one priority (``sorted`` is stable)."""
++        tasks = [t for t in self._tasks if include_done or not t.done]
++        return sorted(tasks, key=lambda t: _RANK[t.priority])
+diff --git a/test_taskstore.py b/test_taskstore.py
+index dffbdb3..e773fca 100644
+--- a/test_taskstore.py
++++ b/test_taskstore.py
+@@ -32,3 +32,42 @@ def test_complete_unknown_raises() -> None:
+     store = TaskStore()
+     with pytest.raises(KeyError):
+         store.complete(999)
++
++
++def test_add_defaults_to_normal_priority() -> None:
++    store = TaskStore()
++    store.add("a")
++    assert store.list()[0].priority == "normal"
++
++
++@pytest.mark.parametrize("priority", ["low", "normal", "high"])
++def test_add_accepts_each_priority(priority: str) -> None:
++    store = TaskStore()
++    store.add("a", priority=priority)
++    assert store.list()[0].priority == priority
++
++
++@pytest.mark.parametrize("priority", ["urgent", "", "HIGH"])
++def test_add_rejects_an_unknown_priority(priority: str) -> None:
++    store = TaskStore()
++    with pytest.raises(ValueError):
++        store.add("a", priority=priority)
++    assert store.list() == []
++
++
++def test_list_orders_by_priority_and_keeps_insertion_order_within_one() -> None:
++    store = TaskStore()
++    store.add("low one", priority="low")
++    store.add("normal one")
++    store.add("high one", priority="high")
++    store.add("normal two")
++    assert [t.title for t in store.list()] == ["high one", "normal one", "normal two", "low one"]
++
++
++def test_list_keeps_the_include_done_filter() -> None:
++    store = TaskStore()
++    a = store.add("high", priority="high")
++    store.add("low", priority="low")
++    store.complete(a)
++    assert [t.title for t in store.list()] == ["low"]
++    assert [t.title for t in store.list(include_done=True)] == ["high", "low"]

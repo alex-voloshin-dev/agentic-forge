@@ -170,7 +170,7 @@ Not a domain chain: one `develop` phase on the spine's `target-repo`, seeded wit
 `parallel-names/plan.md` (feature `task-blocking`) and a `FEATURE_REQUEST.md` that replaces the
 priority request. The plan's one dependency level holds two tasks, T1 (`block`/`unblock`, and
 `complete()` refusing a blocked task) and T2 (`list(include_blocked=...)`), and both need a
-"blocked" state on `Task` that the plan does not name. Two engineers without shared notes tend to
+"blocked" state on `Task` that the plan does not name. Two engineers without shared notes can
 add one field each; the exploration notes fix one name before the fan-out.
 
 | # | Phase | Checkpoint | Type |
