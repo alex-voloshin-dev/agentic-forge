@@ -100,8 +100,8 @@ Per pass, in this order:
 
 1. **Snapshot** (step 2 above) — one GraphQL read gives threads, mergeable, draft, `createdAt`,
    the check rollup, and review authors.
-2. **Conflicts.** `CONFLICTING` → resolve it as [Conflicts](#conflicts) says, then push; do not
-   merge a conflicted PR.
+2. **Conflicts.** `CONFLICTING` → resolve it as [Conflicts](#conflicts) says (an autonomous-mode
+   start is the ask), then push; do not merge a conflicted PR.
 3. **Triage every actionable thread** (`pr-state`'s `plan.threads`; capped at `max_threads`) — **on the
    merits, one at a time**:
    - **Valid** → fix it. A non-trivial fix is a code change, so it goes where code changes go:

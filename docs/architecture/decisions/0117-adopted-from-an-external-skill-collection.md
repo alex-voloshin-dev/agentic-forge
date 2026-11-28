@@ -53,23 +53,38 @@ so the verdict follows from the finding.
 
 **Scope.** The source's docs report a failure mode that applies to us directly: a review of an intermediate
 implementation against the whole spec reports future work as missing, and the implement/review loop goes round on
-it. `develop` reviews after every dependency level, so it passes the task ids the level completed, and only their
-requirements are in scope; a later task's requirement or a deferred item is not yet due and is never reported as
-missing. At the last level, and in a standalone `code-review`, the whole spec is in scope.
+it. `develop` reviews after every dependency level, so the check there is scoped, and **cumulative**:
+
+- develop records the run's starting base revision (`<start>`) before the first level, and every review diffs the
+  integrated tree from it (`git diff --staged <start>`), so earlier levels' work is in the diff;
+- the requirements in scope are those of the tasks completed so far, this level's and every earlier one's, and code
+  for any of them is asked for, whichever level wrote it;
+- a later task's requirement or a deferred item is not yet due and is never reported as missing;
+- intermediate levels pass only `plan.md`, since a PRD or ux-spec has no task ids to scope by; at the last level the
+  whole spec (plan, PRD, ux-spec) is in scope, against the cumulative diff.
+
+A first version scoped by the level's own task ids over the level's own diff. Review (internal reviewer and the
+external lens) found it misfired from level 2 on: an earlier task's code was out of scope yet in the files touched, and
+its requirements were never checked again against later changes. A standalone `code-review` checks the whole spec
+unless the caller (develop or the user) names the tasks the change implements.
 
 **Where the spec comes from.** `code-review` (step 1) and `develop` (step 1, used in step 4) resolve it with
 `af.py artifact-home --kind plan`: each of `documents.plan`, `documents.prd` and `documents.ux` whose `exists` is true,
-passed by its `arg`. No slug or no document means no spec check.
+passed by its `arg` (develop passes only `documents.plan` before its last level). No slug or no document means no spec
+check.
 
 **Folded, not a new lens.** The three questions ride on the existing correctness `reviewer`: no extra subagent per
 round. The source keeps its spec axis separate so that one axis does not mask another. Which is right here is decided
-by measurement: reviewer Tier-2 cases 6 to 8 (a missing acceptance criterion, a deferred feature implemented early,
-and an intermediate level whose later requirements must not be reported). If the folded check misses them, a separate
+by measurement: reviewer Tier-2 cases 6 to 9 (a missing acceptance criterion, a deferred feature implemented early,
+a level-1 diff whose later requirements must not be reported, and a cumulative level-2 diff where T1's code from level
+1 is not "not asked for" and T3, due later, is not "missing"). If the folded check misses them, a separate
 spec lens is the next step.
 
 **Pinned.** `tests/test_spec_compliance_review.py` holds the instruction in code-review and develop (pass the spec
-path(s) and the scope to the reviewer), the role's three checks and scope rule, and that cases 6 to 8 hand the role the
-spec their prompt names.
+path(s) and the scope to the reviewer; develop's `<start>` and the cumulative diff; plan-only before the last level),
+the role's three checks and cumulative scope rule, and that cases 6 to 9 hand the role the spec their prompt names;
+case 9's diff holds T1 and T2 and no T3, and cases 8-9 add the new field last (a field inserted before `done` would
+break positional construction, which an approve case must not carry).
 
 ### 2. R3: exploration notes before a parallel develop level
 
@@ -89,7 +104,10 @@ engineer read the same code again on its own.
    need is defined once and added verbatim by each, so the merge keeps one copy; when they share more than that, the
    tasks run one after the other;
 3. each engineer's brief points to the notes file instead of restating the context and holds the engineer to the
-   table; a name outside it is reported in the change summary. Integration checks the merged code against the table.
+   table; a name outside it is reported in the change summary. At integration, the reported out-of-table names and the
+   merged diff's new identifiers are compared with the table; two names for one thing go to a `software-engineer`
+   under the same N = 3 budget, or stop the run, before the review. The scenario's plan says the blocked state is a
+   field on `Task`, so the checkpoint's one-field count is the right measure.
 
 A one-task level skips it. The procedure lives in `plugin/patterns/worktree-parallel.md` ("Exploration notes");
 `develop` steps 2 and 3 and `fan-out-fan-in.md`'s partitioning rule point there. The orchestrator, not a subagent,
@@ -132,11 +150,14 @@ pins the guide.
 | Skill | Before | After | Removed | What went |
 | --- | ---: | ---: | ---: | --- |
 | develop (after R2 and R3) | 13,887 | 12,592 | 1,295 | the external lens's exit-code semantics (the multi-aspect pattern holds them; develop keeps its own duty to record a failed lens), the integration procedure (worktree-parallel step 4), the systemic-defect hint (engineering-standards), a step-4 sentence and a DoD bullet restating step 5's `proceed`/`escalate`, the Output's restatement of the DoD |
-| pr-watch | 12,247 | 11,808 | 439 | the intro's restated invariants and its motivating count (in the roadmap), autonomous step 2's copy of "Conflicts", the observed `gh pr merge` failure (ADR 0065's evidence; rule and reason kept) |
+| pr-watch | 12,247 | 11,846 | 401 | the intro's restated invariants and its motivating count (in the roadmap), autonomous step 2's copy of "Conflicts" (with "an autonomous-mode start is the ask", so the condition is the one it had), the observed `gh pr merge` failure (ADR 0065's evidence; rule and reason kept) |
 | architecture | 10,500 | 10,014 | 486 | step 5's double mention of the read-back, step 6's closing sentence (it restated step 5's checks, which `--gate-green` already reads), the Output's copy of the DoD's placement rule, a DoD bullet restating the first and step 6 |
-| product | 10,348 | 9,961 | 387 | the intro's copy of step 4's ask-or-assume rule, step 5's double read-back and traceability line (DoD and step 6 hold it), step 6's closing sentence, a DoD bullet restating the first and step 6 |
+| product | 10,348 | 10,039 | 309 | the intro's copy of step 4's ask-or-assume rule, step 5's double read-back and traceability line (DoD and step 6 hold it); step 6's "don't hand off a PRD with untestable acceptance criteria" and the DoD bullet on the skeptic pass became one DoD bullet, "Every acceptance criterion is testable and every success metric measurable", since product's `--gate-green` is only "prd.md validates" and the rule must stay binding |
 
-Characters are Python `len` of the whole `SKILL.md`. No description changed. Before each removal the pinned wording
+Characters are Python `len` of the whole `SKILL.md`. No description changed. Review of the first pass found it had
+dropped product's testability rule from every binding place (its `--gate-green` reads only that `prd.md` validates);
+the DoD bullet above restores it. develop's later R2 fix (the cumulative diff and scope) brought it to 12,994
+characters; that is R2 content, not a change to the pruning. Before each removal the pinned wording
 was inventoried: every string literal in `tests/` that occurred in the four bodies was listed before and after, and
 the only ones lost were three coincidental matches (`refused-input`, `integration`, `disable-model-invocation`)
 whose tests read other files. The pr-watch test that requires the fix-commit-push-reply-resolve order and the
@@ -167,8 +188,9 @@ From the same brief, with the reason for each:
 - A review with a spec at hand can now fail a change for what the spec says, not only for defects, and the finding
   says which line.
 - The reviewer reads one more file when a spec exists. No new role, no new subagent per round.
-- Until Tier-2 cases 6 to 8 run, the folded check is unmeasured.
+- Until Tier-2 cases 6 to 9 run, the folded check is unmeasured. Every develop review now reads a diff that grows
+  with the run, the cost of letting each level's check see what earlier levels did.
 - A parallel level costs one `reader` session and one small file before its fan-out, and each engineer's brief
   gets shorter. A one-task level pays nothing.
-- The four largest bodies are 2,607 characters shorter, loaded on every run of those skills. skill-factory
+- The four largest bodies are 2,491 characters shorter, loaded on every run of those skills. skill-factory
   now asks the same of every new body.

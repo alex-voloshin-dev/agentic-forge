@@ -58,6 +58,12 @@ def test_the_pattern_is_the_one_source_of_the_notes_procedure() -> None:
     assert "a **names table**" in text
     assert "each task adds that definition verbatim" in text
     assert "run those tasks one after the other instead of in parallel" in text
+    # integration compares what was added with the table, and a duplicate is routed or stops
+    assert (
+        "compare the out-of-table names each engineer reported, and the new identifiers in the "
+        "merged diff" in text
+    )
+    assert "goes to a `software-engineer` under the same N = 3 budget, or stops the run" in text
     assert "a one-task level skips it" in text
     fan_out = _flat("patterns/fan-out-fan-in.md")
     assert f"({_NOTES_ANCHOR})" in fan_out

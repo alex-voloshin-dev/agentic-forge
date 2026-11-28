@@ -24,10 +24,10 @@ index 0000000..5ac6a66
 +        writer.writerow((task.id, task.title, task.done))
 diff --git a/test_taskexport.py b/test_taskexport.py
 new file mode 100644
-index 0000000..64add38
+index 0000000..9ec0283
 --- /dev/null
 +++ b/test_taskexport.py
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,40 @@
 +from __future__ import annotations
 +
 +import csv
@@ -60,3 +60,11 @@ index 0000000..64add38
 +    out = io.StringIO()
 +    export_csv(store.list(), out)
 +    assert _rows(out.getvalue())[1][1] == 'call "Ann", then Bob'
++
++
++def test_title_with_a_line_break_round_trips() -> None:
++    store = TaskStore()
++    store.add("line one\nline two")
++    out = io.StringIO()
++    export_csv(store.list(), out)
++    assert _rows(out.getvalue())[1][1] == "line one\nline two"

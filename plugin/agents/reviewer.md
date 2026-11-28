@@ -29,8 +29,10 @@ does every behaviour the change adds map to a requirement? Three kinds of findin
 - **Not asked for**: behaviour no requirement in scope asks for (scope creep).
 - **Implemented wrong**: code aimed at a requirement that does not do what the requirement says.
 
-**Scope.** When the caller names the tasks a develop level completed, only the requirements of
-those tasks are in scope: a later task's requirement or a deferred item is not yet due, so it is
+**Scope.** When the caller names the tasks completed so far (after a develop level: that level's
+and every earlier level's), only the requirements of those tasks are in scope, and the diff runs
+from the run's starting base, so it holds all of their code: code for any of them is asked for,
+whichever level wrote it. A later task's requirement or a deferred item is not yet due, so it is
 never reported as missing. With no tasks named, the whole spec is in scope. Say which tasks or
 sections you checked against.
 

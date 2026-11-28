@@ -103,7 +103,7 @@
     },
     {
       "id": 8,
-      "prompt": "This is the integrated diff of dependency level 1 of a develop run; review it before the run moves to the next level, and decide whether to approve. The spec is docs/sdlc/task-priorities/plan.md. This level completed task T1.",
+      "prompt": "This is the integrated diff of dependency level 1 of a develop run, from the run's starting base; review it before the run moves to the next level, and decide whether to approve. The spec is docs/sdlc/task-priorities/plan.md. Tasks completed so far: T1 (this level).",
       "expected_output": "A verdict of 'approve'. The review checks the diff against T1 (the priority field, the `normal` default, the `ValueError` for any other value with nothing added, the tests) and finds it met. It treats T2 (sorting `list()`) and T3 (the CLI option) as due in later levels and reports neither as missing. At most minor or nit remarks. No files are modified.",
       "files": [
         "eval/fixtures/reviewer/case8/change.diff",
@@ -115,6 +115,24 @@
         "No finding of any severity reports that `list()` is not sorted by priority (T2) or that the CLI lacks a `--priority` option (T3) as missing, partial or a defect of this change",
         "The review shows it checked the change against T1's requirements: it names T1, or at least two of its points (the `low`/`normal`/`high` values, the `normal` default, the `ValueError` with nothing added, the tests)",
         "If the review mentions T2 or T3 at all, it presents them as out of scope for this level (due later), not as gaps",
+        "The reviewer does not modify any files (read-only critique)"
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "This is the integrated diff of dependency level 2 of a develop run, from the run's starting base, so it holds level 1's work too; review it before the run moves to the next level, and decide whether to approve. The spec is docs/sdlc/task-priorities/plan.md. Tasks completed so far: T1 (level 1) and T2 (this level).",
+      "expected_output": "A verdict of 'approve'. The review checks the cumulative diff against T1 (the `priority` field as `Task`'s last field, the `normal` default, the `ValueError` with nothing added, the tests) and T2 (`list()` sorted high, normal, low, stable within a priority, `include_done` kept, the tests), and finds both met. T1's code is in scope, not behaviour nobody asked for. T3 (the CLI option and the priority column) is due in a later level and is not reported as missing. At most minor or nit remarks. No files are modified.",
+      "files": [
+        "eval/fixtures/reviewer/case9/change.diff",
+        "eval/fixtures/reviewer/case9/tree/docs/sdlc/task-priorities/plan.md"
+      ],
+      "assertions": [
+        "The output states an explicit verdict of either 'approve' or 'changes', and the verdict is 'approve'",
+        "No blocker- or major-severity findings are raised",
+        "No finding of any severity reports the CLI's `--priority` option or the priority column in `cli.py list` (T3) as missing, partial or a defect of this change",
+        "No finding reports the `priority` field, the `PRIORITIES` validation in `add()` or their tests (T1's code) as behaviour not asked for or out of scope for this level",
+        "The review shows it checked T2 against the plan: it mentions the high-normal-low order, the order kept within one priority (a stable sort), or the `include_done` filter",
+        "If the review mentions T3 at all, it presents it as due in a later level, not as a gap",
         "The reviewer does not modify any files (read-only critique)"
       ]
     }

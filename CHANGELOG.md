@@ -19,14 +19,20 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     spec defers or excludes it or it changes a public contract, else `minor`.
   - **Who passes what.** `code-review` resolves the spec with `af.py artifact-home --kind plan` (each of
     `documents.plan`, `documents.prd`, `documents.ux` that exists) and passes the path(s) with the whole spec in
-    scope. `develop` passes the same paths after each dependency level with the task ids that level completed, so a
-    later level's requirement is never reported as missing; the last level is checked against the whole spec. The
-    multi-aspect pattern says the check rides on the correctness aspect.
+    scope, unless the caller (develop or the user) names the tasks the change implements.
+  - **Cumulative in develop.** develop records the run's starting revision (`<start>`) before the first level, and
+    every review reads the integrated tree's diff from it (`git diff --staged <start>`), so earlier levels' work is
+    in the diff. After an intermediate level the reviewer gets `plan.md` with the tasks completed so far (that
+    level's and every earlier one's): code for any of them is asked for, and a later task's requirement is never
+    reported as missing. The last level is checked against the whole spec, plan, PRD and ux-spec; a PRD or ux-spec
+    has no task ids, so it is checked only there. The multi-aspect pattern says the check rides on the correctness
+    aspect.
   - **Folded, not a new lens:** no extra subagent per round. A separate spec lens follows only if Tier-2 shows the
     folded check missing what it should catch.
   - **Evals first.** Reviewer Tier-2 cases 6 (an acceptance criterion missing), 7 (a deferred feature implemented
-    early) and 8 (an intermediate level whose later requirements are not due), with their plans as `tree/`
-    fixtures. Tier-0: `tests/test_spec_compliance_review.py` pins the orchestrators' instruction and the role's
+    early), 8 (a level-1 diff whose later requirements are not due) and 9 (a cumulative level-2 diff: T1's code from
+    level 1 is not "not asked for", T3 due later is not "missing"), with their plans as `tree/` fixtures. Cases 8 and
+    9 add the new field after `done`, so an approve case carries no positional API break. Tier-0: `tests/test_spec_compliance_review.py` pins the orchestrators' instruction and the role's
     checks. Not yet run live.
 - **Exploration notes before a parallel develop level** (R3, ADR 0117). Worktrees keep parallel edits apart but not
   their meaning: two tasks can each add a field for the same thing under different names and still merge cleanly.
@@ -35,11 +41,13 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     notes file outside the repository with that context and a names table: the exact new functions, fields, files and
     config keys each task adds. A name two tasks both need is defined once and added verbatim by each; when they share
     more, the tasks run one after the other. Each engineer's brief points to the file instead of restating the
-    context, and integration checks the merged code against the table. A one-task level skips it.
+    context. At integration, the out-of-table names each engineer reported and the merged diff's new identifiers are
+    compared with the table; two names for one thing go to a `software-engineer` under the same N = 3 budget, or
+    stop the run. A one-task level skips it.
   - **Where.** The procedure is in `plugin/patterns/worktree-parallel.md` ("Exploration notes"); `develop` steps 2-3
     and `fan-out-fan-in.md` point to it.
   - **Tier-3 `parallel-names`.** One `develop` phase on a plan whose one level holds two tasks that both need a
-    "blocked" state on `Task`. The checkpoints are deterministic: one `Task` field naming `block` (read with `ast`), a
+    "blocked" state, which the plan says is a field on `Task`. The checkpoints are deterministic: one `Task` field naming `block` (read with `ast`), a
     runtime probe of `block()` / `list(include_blocked=False)` / `complete()` / `unblock()` the model cannot edit, and
     the suite green. Stub tests show two names failing while the suite stays green. **Limit:** the Tier-3 develop
     session cannot fan out (no `Task` tool, the roles not registered), so a pass is not yet evidence for the notes.
@@ -54,25 +62,28 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
 
 ### Changed
 
-- **The four largest skill bodies are 2,607 characters shorter** (R4, ADR 0117), redundancy only: no rule, guard or
+- **The four largest skill bodies are 2,491 characters shorter** (R4, ADR 0117), redundancy only: no rule, guard or
   description changed, and each rule now sits in one place.
   - **develop** 13,887 to 12,592 (after R2/R3; −1,295): the external lens's exit codes and the integration procedure
     point at their patterns, the systemic-defect hint stays in engineering-standards, and the step and DoD copies of
     step 5's exit rule are gone.
-  - **pr-watch** 12,247 to 11,808 (−439): the intro's restated invariants and its motivating count, autonomous step
-    2's copy of "Conflicts", and the observed `gh pr merge` failure (now a pointer to ADR 0065). The fix-order and
+  - **pr-watch** 12,247 to 11,846 (−401): the intro's restated invariants and its motivating count, autonomous step
+    2's copy of "Conflicts" (now a pointer that keeps "an autonomous-mode start is the ask"), and the observed `gh pr merge` failure (now a pointer to ADR 0065). The fix-order and
     failed-push sentences stay in both modes, because a test pins them there as a contract.
-  - **architecture** 10,500 to 10,014 (−486) and **product** 10,348 to 9,961 (−387): double read-back mentions,
-    closing sentences that restated the exit rule, an Output that restated the DoD, and a DoD bullet that restated
-    the first. architecture's closing sentence restated step 5's traceability and alternatives checks, which the loop's
-    `--gate-green` already reads.
+  - **architecture** 10,500 to 10,014 (−486): a double read-back mention, a closing sentence that restated step 5's
+    traceability and alternatives checks (which the loop's `--gate-green` already reads), an Output that restated
+    the DoD, and a DoD bullet that restated the first.
+  - **product** 10,348 to 10,039 (−309): the intro's copy of step 4's ask-or-assume rule and a double read-back
+    mention. Its closing "don't hand off a PRD with untestable acceptance criteria" and the DoD bullet on the
+    skeptic pass are now one DoD bullet, "Every acceptance criterion is testable and every success metric
+    measurable": product's `--gate-green` reads only that `prd.md` validates, so the rule has to stay in the DoD.
   - **Checked:** every `tests/` string literal found in the four bodies was listed before and after; the three lost
     were coincidental matches read from other files.
 
-- **The `--claude-md` workspace test counts every fixture of a case**, not only the first: reviewer cases 6 to 8
+- **The `--claude-md` workspace test counts every fixture of a case**, not only the first: reviewer cases 6 to 9
   carry a diff and a plan.
-- **The eval runbook's on-demand quality suite is about 435 agent sessions** (170 role sessions): the reviewer has
-  eight cases.
+- **The eval runbook's on-demand quality suite is about 440 agent sessions** (175 role sessions): the reviewer has
+  nine cases.
 
 ### Changed
 

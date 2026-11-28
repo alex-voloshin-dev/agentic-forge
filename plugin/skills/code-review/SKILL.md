@@ -39,7 +39,8 @@ Follow [multi-aspect-review.md](../../patterns/multi-aspect-review.md):
    [patterns/fan-out-fan-in.md](../../patterns/fan-out-fan-in.md)):
    - **correctness / reuse** → [`reviewer`](../../agents/reviewer.md) role; when step 1 found a
      spec, pass the spec path(s) to the reviewer in its prompt (each document's `arg`) with the
-     scope, the whole spec unless `develop` named its completed tasks, so it runs the
+     scope, the whole spec unless the caller (develop or the user) names the tasks the change
+     implements, so it runs the
      [spec check](../../agents/reviewer.md#against-a-spec);
    - **security** → [`security-engineer`](../../agents/security-engineer.md) role;
    - **integration + API** → `reviewer` (or the relevant stack engineer);
@@ -119,8 +120,8 @@ review — it critiques, it does not edit.
 - One explicit verdict, aggregating all aspects (any blocker/major ⇒ changes).
 - Every finding carries severity, location (left out only when no file is involved, such as the
   PR description), and a concrete fix; findings verified, not guessed.
-- When a plan, PRD or ux-spec exists, the reviewer had its path(s), and each spec finding quotes
-  its spec line.
+- When a plan, PRD or ux-spec exists and the slug is known, the reviewer had its path(s), and each
+  spec finding quotes its spec line.
 - `review.md` validates against the review handoff schema, or, for a PR, the review was built
   by `af.py pr-review` for the head that was reviewed and posted with its printed command. No
   code modified.

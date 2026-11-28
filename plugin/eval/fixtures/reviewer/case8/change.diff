@@ -1,8 +1,8 @@
 diff --git a/taskstore.py b/taskstore.py
-index 93fcea5..dc155e7 100644
+index 93fcea5..fbc9ab8 100644
 --- a/taskstore.py
 +++ b/taskstore.py
-@@ -8,11 +8,14 @@ from __future__ import annotations
+@@ -8,12 +8,15 @@ from __future__ import annotations
  from dataclasses import dataclass, field
  from itertools import count
  
@@ -13,10 +13,11 @@ index 93fcea5..dc155e7 100644
  class Task:
      id: int
      title: str
-+    priority: str = "normal"
      done: bool = False
++    priority: str = "normal"
  
  
+ @dataclass
 @@ -21,11 +24,13 @@ class TaskStore:
      _tasks: list[Task] = field(default_factory=list)
      _ids: count[int] = field(default_factory=lambda: count(1))
