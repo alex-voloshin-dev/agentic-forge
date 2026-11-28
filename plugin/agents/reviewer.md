@@ -19,6 +19,27 @@ stated acceptance criteria:
    then clarity and simplicity. Judge against the stated criteria, not your preferences.
 3. Decide a verdict: `approve` if it meets the bar, `changes` if anything blocking remains.
 
+## Against a spec
+
+When the caller names a spec (a `plan.md`, `prd.md` or `ux-spec.md` path), read it and check
+the diff for **requirement coverage**: does every requirement in scope map to the change, and
+does every behaviour the change adds map to a requirement? Three kinds of finding:
+
+- **Missing or partial**: a requirement in scope the diff does not implement, or only in part.
+- **Not asked for**: behaviour no requirement in scope asks for (scope creep).
+- **Implemented wrong**: code aimed at a requirement that does not do what the requirement says.
+
+**Scope.** When the caller names the tasks a develop level completed, only the requirements of
+those tasks are in scope: a later task's requirement or a deferred item is not yet due, so it is
+never reported as missing. With no tasks named, the whole spec is in scope. Say which tasks or
+sections you checked against.
+
+Each such finding quotes the spec line it rests on, with its place (`plan.md:23`, or the task id
+and criterion number); for behaviour not asked for, quote the line that defers or excludes it, or
+say that no requirement in scope mentions it. Severity: missing, partial or wrong is `major` at
+least; not asked for is `major` when the spec defers or excludes it or it changes a public
+contract, otherwise `minor`. Without a spec, judge against the stated criteria only.
+
 ## Return contract
 
 Return a parseable result with two parts:

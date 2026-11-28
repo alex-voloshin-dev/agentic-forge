@@ -1,0 +1,59 @@
+diff --git a/taskstore.py b/taskstore.py
+index 93fcea5..3fc2742 100644
+--- a/taskstore.py
++++ b/taskstore.py
+@@ -37,6 +37,22 @@ class TaskStore:
+                 return
+         raise KeyError(f"no task with id {task_id}")
+ 
++    def rename(self, task_id: int, title: str) -> None:
++        """Give the task with this id a new title (same rule as add())."""
++        if not title or not title.strip():
++            raise ValueError("title must be non-empty")
++        self._find(task_id).title = title.strip()
++
++    def delete(self, task_id: int) -> None:
++        """Remove the task with this id from the store."""
++        self._tasks.remove(self._find(task_id))
++
++    def _find(self, task_id: int) -> Task:
++        for task in self._tasks:
++            if task.id == task_id:
++                return task
++        raise KeyError(f"no task with id {task_id}")
++
+     def list(self, include_done: bool = False) -> list[Task]:
+         """Return tasks; open-only by default, insertion order."""
+         return [t for t in self._tasks if include_done or not t.done]
+diff --git a/test_taskstore.py b/test_taskstore.py
+index dffbdb3..9a7a43d 100644
+--- a/test_taskstore.py
++++ b/test_taskstore.py
+@@ -32,3 +32,27 @@ def test_complete_unknown_raises() -> None:
+     store = TaskStore()
+     with pytest.raises(KeyError):
+         store.complete(999)
++
++
++def test_rename_changes_the_title() -> None:
++    store = TaskStore()
++    a = store.add("draft")
++    store.rename(a, "  final  ")
++    assert [t.title for t in store.list()] == ["final"]
++
++
++def test_rename_rejects_empty_title_and_unknown_id() -> None:
++    store = TaskStore()
++    a = store.add("draft")
++    with pytest.raises(ValueError):
++        store.rename(a, " ")
++    with pytest.raises(KeyError):
++        store.rename(999, "x")
++
++
++def test_delete_removes_the_task() -> None:
++    store = TaskStore()
++    a = store.add("a")
++    store.add("b")
++    store.delete(a)
++    assert [t.title for t in store.list()] == ["b"]

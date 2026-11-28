@@ -29,7 +29,7 @@ them via the `Task` tool (named in `allowed-tools`); users never call them.
 
 | Role | Purpose | Tools (narrowed) | Returns |
 | --- | --- | --- | --- |
-| `reviewer` | Critique a diff or a design artifact in isolation | `Read, Grep, Glob, Bash(git diff:*)` | Verdict `approve`/`changes` + findings (severity, location, suggested fix) |
+| `reviewer` | Critique a diff or a design artifact in isolation; given a spec (plan, PRD, ux-spec) and a scope, also check the diff against it (ADR 0117) | `Read, Grep, Glob, Bash(git diff:*)` | Verdict `approve`/`changes` + findings (severity, location, suggested fix); a spec finding quotes its spec line |
 | `grader` | Grade eval assertions impartially against outputs | `Read, Grep, Glob` | `grading.json` (`text`/`passed`/`evidence` + summary); never edits the work |
 | `software-engineer` | Write code in an isolated worktree | `Read, Write, Edit, Bash, Grep, Glob` | Summary of changes, files touched, tests added |
 | `architect` | Produce technical design from requirements | `Read, Grep, Glob, Write` (docs only) | ADR(s) + component design artifact |

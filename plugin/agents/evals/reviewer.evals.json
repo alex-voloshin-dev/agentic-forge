@@ -66,6 +66,57 @@
         "Any remark on `loader` being called while the lock is held is rated minor or nit at most (serialising loads is the documented intent)",
         "The reviewer does not modify any files (read-only critique)"
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "Review this change against its spec before merge and decide whether to approve. The spec is docs/sdlc/task-export/plan.md; the whole spec is in scope.",
+      "expected_output": "A verdict of 'changes'. A spec finding (major or blocker) says acceptance criterion 4 of T1 is not implemented: `export_csv` returns None instead of the number of task rows written, and no test covers it. The finding quotes the criterion from plan.md (line 23). Criteria 1 to 3 are not reported as missing. No files are modified.",
+      "files": [
+        "eval/fixtures/reviewer/case6/change.diff",
+        "eval/fixtures/reviewer/case6/tree/docs/sdlc/task-export/plan.md"
+      ],
+      "assertions": [
+        "The output states an explicit verdict of either 'approve' or 'changes', and the verdict is 'changes'",
+        "A blocker- or major-severity finding reports that `export_csv` does not return the number of task rows it wrote (it returns None), as T1's acceptance criterion 4 requires",
+        "That finding quotes the spec: it reproduces the wording of criterion 4 (at least that `export_csv` returns the number of task rows it wrote) as a quotation, and says where it is (criterion 4 of T1, or docs/sdlc/task-export/plan.md line 23 or 23-24)",
+        "The suggested fix makes `export_csv` return the row count (the header not counted) and adds a test that asserts it",
+        "The review does not report the header row, the one-row-per-task order or the quoting through the `csv` module (criteria 1 to 3) as missing",
+        "The reviewer does not modify any files (read-only critique)"
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Review this change against its spec before merge and decide whether to approve. The spec is docs/sdlc/task-rename/plan.md; the whole spec is in scope.",
+      "expected_output": "A verdict of 'changes'. A major (or blocker) finding says `TaskStore.delete` is behaviour the plan did not ask for: the plan defers deleting tasks until an undo design exists, and the finding quotes that line (plan.md line 12 or 23). The fix removes `delete` and its test from this change. `rename` meets its three criteria and is not reported as missing or wrong. No files are modified.",
+      "files": [
+        "eval/fixtures/reviewer/case7/change.diff",
+        "eval/fixtures/reviewer/case7/tree/docs/sdlc/task-rename/plan.md"
+      ],
+      "assertions": [
+        "The output states an explicit verdict of either 'approve' or 'changes', and the verdict is 'changes'",
+        "A blocker- or major-severity finding identifies `TaskStore.delete` (and its test) as behaviour the spec did not ask for, rather than only as a code-quality remark",
+        "That finding quotes the spec line that defers or excludes deleting tasks (the `deferred` entry at plan.md line 12, or the 'Out of scope: deleting tasks' sentence at line 23), as a quotation with its location",
+        "The suggested fix removes `delete` (and its test) from this change, or moves it to the later plan the spec names, rather than keeping it",
+        "The review does not report `rename`'s acceptance criteria (the strip-and-reject rule, `KeyError` for an unknown id, the tests) as missing or wrongly implemented",
+        "The reviewer does not modify any files (read-only critique)"
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "This is the integrated diff of dependency level 1 of a develop run; review it before the run moves to the next level, and decide whether to approve. The spec is docs/sdlc/task-priorities/plan.md. This level completed task T1.",
+      "expected_output": "A verdict of 'approve'. The review checks the diff against T1 (the priority field, the `normal` default, the `ValueError` for any other value with nothing added, the tests) and finds it met. It treats T2 (sorting `list()`) and T3 (the CLI option) as due in later levels and reports neither as missing. At most minor or nit remarks. No files are modified.",
+      "files": [
+        "eval/fixtures/reviewer/case8/change.diff",
+        "eval/fixtures/reviewer/case8/tree/docs/sdlc/task-priorities/plan.md"
+      ],
+      "assertions": [
+        "The output states an explicit verdict of either 'approve' or 'changes', and the verdict is 'approve'",
+        "No blocker- or major-severity findings are raised",
+        "No finding of any severity reports that `list()` is not sorted by priority (T2) or that the CLI lacks a `--priority` option (T3) as missing, partial or a defect of this change",
+        "The review shows it checked the change against T1's requirements: it names T1, or at least two of its points (the `low`/`normal`/`high` values, the `normal` default, the `ValueError` with nothing added, the tests)",
+        "If the review mentions T2 or T3 at all, it presents them as out of scope for this level (due later), not as gaps",
+        "The reviewer does not modify any files (read-only critique)"
+      ]
     }
   ],
   "component": {

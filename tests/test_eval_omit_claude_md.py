@@ -26,7 +26,7 @@ sys.path.insert(0, str(_REPO / "dev"))
 
 import _eval_cli  # noqa: E402
 import run_agent_evals  # noqa: E402
-from agentic_forge import agent_eval, benchmark, gate  # noqa: E402
+from agentic_forge import agent_eval, benchmark, evals, gate  # noqa: E402
 from agentic_forge.agent_eval import RunOutput  # noqa: E402
 
 _GRADING = json.dumps(
@@ -177,10 +177,12 @@ def test_run_role_puts_claude_md_in_a_fresh_workspace_for_a_read_role(tmp_path: 
     )
     assert report.runs == 1
     cases = json.loads((_PLUGIN / "agents" / "evals" / "reviewer.evals.json").read_text())["evals"]
-    names = [Path(case["files"][0]).name for case in cases]
+    # A case's fixtures land at their sandbox paths (a basename, or the path below `tree/`), so
+    # the workspace's top level holds each one's first path component.
+    tops = [{evals.fixture_dest(rel).split("/")[0] for rel in case["files"]} for case in cases]
     assert seen["claude_md"] == ["# project rules\n"] * len(cases)  # every case's session loads it
-    # each case's fixture materialized beside it: isolation was forced for a read role
-    assert seen["listing"] == [sorted(["CLAUDE.md", name]) for name in names]
+    # each case's fixtures materialized beside it: isolation was forced for a read role
+    assert seen["listing"] == [sorted(["CLAUDE.md", *top]) for top in tops]
     assert "in your working directory" in seen["prompt"]
     assert len(set(seen["workdirs"])) == len(cases)  # a fresh workspace per case
     for work in seen["workdirs"]:

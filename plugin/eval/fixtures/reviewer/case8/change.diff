@@ -1,0 +1,65 @@
+diff --git a/taskstore.py b/taskstore.py
+index 93fcea5..dc155e7 100644
+--- a/taskstore.py
++++ b/taskstore.py
+@@ -8,11 +8,14 @@ from __future__ import annotations
+ from dataclasses import dataclass, field
+ from itertools import count
+ 
++PRIORITIES = ("low", "normal", "high")
++
+ 
+ @dataclass
+ class Task:
+     id: int
+     title: str
++    priority: str = "normal"
+     done: bool = False
+ 
+ 
+@@ -21,11 +24,13 @@ class TaskStore:
+     _tasks: list[Task] = field(default_factory=list)
+     _ids: count[int] = field(default_factory=lambda: count(1))
+ 
+-    def add(self, title: str) -> int:
+-        """Add a task and return its id."""
++    def add(self, title: str, priority: str = "normal") -> int:
++        """Add a task and return its id. ``priority`` is one of PRIORITIES."""
+         if not title or not title.strip():
+             raise ValueError("title must be non-empty")
+-        task = Task(id=next(self._ids), title=title.strip())
++        if priority not in PRIORITIES:
++            raise ValueError(f"priority must be one of {PRIORITIES}, got {priority!r}")
++        task = Task(id=next(self._ids), title=title.strip(), priority=priority)
+         self._tasks.append(task)
+         return task.id
+ 
+diff --git a/test_taskstore.py b/test_taskstore.py
+index dffbdb3..6d00158 100644
+--- a/test_taskstore.py
++++ b/test_taskstore.py
+@@ -32,3 +32,24 @@ def test_complete_unknown_raises() -> None:
+     store = TaskStore()
+     with pytest.raises(KeyError):
+         store.complete(999)
++
++
++def test_add_defaults_to_normal_priority() -> None:
++    store = TaskStore()
++    store.add("a")
++    assert store.list()[0].priority == "normal"
++
++
++@pytest.mark.parametrize("priority", ["low", "normal", "high"])
++def test_add_accepts_each_priority(priority: str) -> None:
++    store = TaskStore()
++    store.add("a", priority=priority)
++    assert store.list()[0].priority == priority
++
++
++@pytest.mark.parametrize("priority", ["urgent", "", "HIGH"])
++def test_add_rejects_an_unknown_priority(priority: str) -> None:
++    store = TaskStore()
++    with pytest.raises(ValueError):
++        store.add("a", priority=priority)
++    assert store.list() == []

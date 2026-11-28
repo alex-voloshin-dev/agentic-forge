@@ -1,0 +1,62 @@
+diff --git a/taskexport.py b/taskexport.py
+new file mode 100644
+index 0000000..5ac6a66
+--- /dev/null
++++ b/taskexport.py
+@@ -0,0 +1,18 @@
++"""Export tasks as CSV (plan T1)."""
++
++from __future__ import annotations
++
++import csv
++from typing import IO
++
++from taskstore import Task
++
++HEADER = ("id", "title", "done")
++
++
++def export_csv(tasks: list[Task], out: IO[str]) -> None:
++    """Write ``tasks`` to ``out`` as CSV, the header row first."""
++    writer = csv.writer(out)
++    writer.writerow(HEADER)
++    for task in tasks:
++        writer.writerow((task.id, task.title, task.done))
+diff --git a/test_taskexport.py b/test_taskexport.py
+new file mode 100644
+index 0000000..64add38
+--- /dev/null
++++ b/test_taskexport.py
+@@ -0,0 +1,32 @@
++from __future__ import annotations
++
++import csv
++import io
++
++from taskexport import export_csv
++from taskstore import TaskStore
++
++
++def _rows(text: str) -> list[list[str]]:
++    return list(csv.reader(io.StringIO(text)))
++
++
++def test_header_then_one_row_per_task_in_order() -> None:
++    store = TaskStore()
++    store.add("write report")
++    store.add("send invoice")
++    out = io.StringIO()
++    export_csv(store.list(), out)
++    assert _rows(out.getvalue()) == [
++        ["id", "title", "done"],
++        ["1", "write report", "False"],
++        ["2", "send invoice", "False"],
++    ]
++
++
++def test_title_with_comma_and_quote_round_trips() -> None:
++    store = TaskStore()
++    store.add('call "Ann", then Bob')
++    out = io.StringIO()
++    export_csv(store.list(), out)
++    assert _rows(out.getvalue())[1][1] == 'call "Ann", then Bob'
