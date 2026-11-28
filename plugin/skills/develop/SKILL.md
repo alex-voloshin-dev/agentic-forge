@@ -77,7 +77,10 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    pass that diff text to the [multi-aspect review](../../patterns/multi-aspect-review.md) (the
    `code-review` engine: `reviewer` + `security-engineer` + the stack's lint/type tools from the
    profile/repo). The LLM reviewers receive the diff as input and need no git access; the lint/type
-   aspect runs the stack tools on the integrated files. **External reviewer lens (on by default,
+   aspect runs the stack tools on the integrated files. **Pass the spec path(s) to the reviewer**:
+   each of step 1's `documents.plan`, `documents.prd` and `documents.ux` with `exists` true (its
+   `arg`), with the scope: the task ids this level completed, or the whole spec at the last level
+   ([spec check](../../agents/reviewer.md#against-a-spec)). **External reviewer lens (on by default,
    ADR 0057):** when `external_reviewer.enabled` (settings), also run the external reviewer over the
    same diff — write it to a file outside the repo and run
    `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <that file> --repo <repo> --kind code`

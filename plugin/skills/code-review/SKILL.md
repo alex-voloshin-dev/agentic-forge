@@ -31,10 +31,16 @@ Follow [multi-aspect-review.md](../../patterns/multi-aspect-review.md):
    **For a pull request, record its head first**: `gh pr view <n> --json headRefOid,baseRefName`
    gives `<sha>` and `<base>`. Then `git fetch origin <base> pull/<n>/head` and review
    `git diff origin/<base>...<sha>`: that commit, not the branch, which can move while you review.
+   **Find the spec.** With the feature's slug known (named, or passed by `develop`), run
+   `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" artifact-home --repo <repo> --slug <feature-slug> --kind plan`;
+   each of `documents.plan`, `documents.prd` and `documents.ux` with `exists` true is the spec.
 2. **Fan out** one reviewer per aspect (independent, structured findings —
    `severity`, `location`, `issue`, `suggestion`, `evidence`; see
    [patterns/fan-out-fan-in.md](../../patterns/fan-out-fan-in.md)):
-   - **correctness / reuse** → [`reviewer`](../../agents/reviewer.md) role;
+   - **correctness / reuse** → [`reviewer`](../../agents/reviewer.md) role; when step 1 found a
+     spec, pass the spec path(s) to the reviewer in its prompt (each document's `arg`) with the
+     scope, the whole spec unless `develop` named its completed tasks, so it runs the
+     [spec check](../../agents/reviewer.md#against-a-spec);
    - **security** → [`security-engineer`](../../agents/security-engineer.md) role;
    - **integration + API** → `reviewer` (or the relevant stack engineer);
    - **style / lint / warnings** → run the detected stack's real tools yourself, in this session
@@ -113,6 +119,8 @@ review — it critiques, it does not edit.
 - One explicit verdict, aggregating all aspects (any blocker/major ⇒ changes).
 - Every finding carries severity, location (left out only when no file is involved, such as the
   PR description), and a concrete fix; findings verified, not guessed.
+- When a plan, PRD or ux-spec exists, the reviewer had its path(s), and each spec finding quotes
+  its spec line.
 - `review.md` validates against the review handoff schema, or, for a PR, the review was built
   by `af.py pr-review` for the head that was reviewed and posted with its printed command. No
   code modified.

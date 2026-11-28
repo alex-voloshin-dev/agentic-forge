@@ -7,6 +7,35 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; credited, our own wording).
+
+### Added
+
+- **Review checks a change against its spec** (R2, ADR 0117). When a plan, PRD or ux-spec exists for the change, the
+  correctness `reviewer` also reports requirements missing or partial, behaviour not asked for, and requirements
+  implemented wrong, each finding quoting the spec line it rests on.
+  - **One source.** The three questions, the scope rule and the severities live in `plugin/agents/reviewer.md`
+    ("Against a spec"). Missing, partial or wrong is `major` at least; behaviour not asked for is `major` when the
+    spec defers or excludes it or it changes a public contract, else `minor`.
+  - **Who passes what.** `code-review` resolves the spec with `af.py artifact-home --kind plan` (each of
+    `documents.plan`, `documents.prd`, `documents.ux` that exists) and passes the path(s) with the whole spec in
+    scope. `develop` passes the same paths after each dependency level with the task ids that level completed, so a
+    later level's requirement is never reported as missing; the last level is checked against the whole spec. The
+    multi-aspect pattern says the check rides on the correctness aspect.
+  - **Folded, not a new lens:** no extra subagent per round. A separate spec lens follows only if Tier-2 shows the
+    folded check missing what it should catch.
+  - **Evals first.** Reviewer Tier-2 cases 6 (an acceptance criterion missing), 7 (a deferred feature implemented
+    early) and 8 (an intermediate level whose later requirements are not due), with their plans as `tree/`
+    fixtures. Tier-0: `tests/test_spec_compliance_review.py` pins the orchestrators' instruction and the role's
+    checks. Not yet run live.
+
+### Changed
+
+- **The `--claude-md` workspace test counts every fixture of a case**, not only the first: reviewer cases 6 to 8
+  carry a diff and a plan.
+- **The eval runbook's on-demand quality suite is about 435 agent sessions** (170 role sessions): the reviewer has
+  eight cases.
+
 ### Changed
 
 - **The always-on skill listing is 5,970 characters, down from 6,910** (about 1,490 tokens, 16 skills; ADR 0105

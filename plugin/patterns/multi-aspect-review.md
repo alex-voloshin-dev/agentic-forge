@@ -17,6 +17,14 @@ targets (docs, design) use [adversarial-review.md](adversarial-review.md) / `dee
 | **Integration + API** | contract/back-compat breaks, signature/behavior drift, cross-service effects | `reviewer` / the relevant stack engineer |
 | **Style / lint / warnings** | formatter, linter, type, and compiler warnings | deterministic tools first (run them), then `reviewer` for what tools miss |
 
+**The spec check rides on the correctness aspect.** When a plan, PRD or ux-spec exists for the
+change, the orchestrator passes its path(s) to the correctness `reviewer`, with the scope: the
+task ids an intermediate develop level completed, or the whole spec at final integration and in
+`code-review`. The reviewer then also reports requirements missing or partial, behaviour not asked
+for, and requirements implemented wrong, each quoting its spec line; the questions and the
+scope rule live in [reviewer.md](../agents/reviewer.md#against-a-spec). It is not a separate aspect
+until Tier-2 shows the folded check missing what a dedicated lens would catch (ADR 0117).
+
 Add an aspect only when the change warrants it (assess per case — e.g. a DB migration adds a
 data-safety aspect). The style aspect runs the project's real tools (ruff/mypy/eslint/…) and
 treats their output as evidence, not opinion.
