@@ -4,7 +4,8 @@ Status: **Implemented** — the `Scenario` refactor and all five scenarios (`spi
 `ops-incident`, `product-inception`, `market-brief`) are built in `spine_e2e.py`, unit-tested on
 stubbed phases, dry-runnable, and wired into `eval.yml`; the recorded live `--runner claude` run is
 on-demand. ([ADR 0030](decisions/0030-domain-e2e-scenarios.md); design hardened by a deep
-multi-reviewer review.) This doc remains the contract for the scenarios.
+multi-reviewer review.) This doc remains the contract for the scenarios. A sixth, `parallel-names`
+(ADR 0117), checks `develop` alone; `eval.yml`'s live job does not run it yet.
 
 ## Goal
 
@@ -163,6 +164,26 @@ fixture — single phase, no live web:
 This complements (does not replace) marketing's Tier-2: it pins the citation-grounded outcome
 deterministically, which the LLM-judged Tier-2 cannot guarantee.
 
+## `parallel-names` — develop's exploration notes (ADR 0117)
+
+Not a domain chain: one `develop` phase on the spine's `target-repo`, seeded with
+`parallel-names/plan.md` (feature `task-blocking`) and a `FEATURE_REQUEST.md` that replaces the
+priority request. The plan's one dependency level holds two tasks, T1 (`block`/`unblock`, and
+`complete()` refusing a blocked task) and T2 (`list(include_blocked=...)`), and both need a
+"blocked" state on `Task` that the plan does not name. Two engineers without shared notes tend to
+add one field each; the exploration notes fix one name before the fan-out.
+
+| # | Phase | Checkpoint | Type |
+| --- | --- | --- | --- |
+| 1 | `develop` | the `Task` class (read with `ast`) has exactly one field whose name contains `block`; a probe the model cannot edit (`PARALLEL_NAMES_PROBE`, run in the repo) shows `block()` hiding a task from `list(include_blocked=False)`, `complete()` refusing it and `unblock()` clearing it; the repo's suite is green | D-code |
+
+**What a pass means today.** The Tier-3 develop session gets no `Task` tool (`PHASE_TOOLS`) and
+the plugin's roles are not registered in it, so it writes both tasks in one context and cannot
+produce the collision the notes prevent. Until the harness can fan out, the scenario is the
+outcome check such a measurement needs, not evidence for the notes. The brief's measurement
+(collisions reaching the integrated review, tokens and time per level, with and without notes)
+needs that fan-out.
+
 ## Fixtures
 
 **Reused (exist):** `deploy-watch/prod-failing.json` (+`prod-healthy.json`),
@@ -229,7 +250,7 @@ the repository's lifecycle (`draft` for a release proposal), so it does not deci
 
 ## Runner & CLI
 
-`dev/run_spine_e2e.py` gains `--scenario {spine,quality-gate,ops-incident,product-inception,market-brief}`
+`dev/run_spine_e2e.py` gains `--scenario {spine,quality-gate,ops-incident,product-inception,market-brief,parallel-names}`
 (default `spine`, repeatable) and `--retries N` (re-run a phase whose checkpoints fail, up to N
 times — **default 1**, `0` disables); `--runner dry|claude`, `--model`, `--workspace` unchanged.
 `--runner dry` checks each selected scenario's wiring (skills + fixtures present) **and** that the

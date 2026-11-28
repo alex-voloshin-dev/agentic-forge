@@ -5,7 +5,9 @@ The **spine** scenario carries one feature (`task-priorities`) through all six p
 the taskstore fixture, checking per-phase handoff artifacts and that the implemented code passes
 the repo's tests. The **domain** scenarios (`quality-gate`, `ops-incident`, …) chain the Stage 4-6
 skills the same way, with deterministic per-phase checkpoints (see docs/architecture/domain-e2e.md,
-ADR 0030).
+ADR 0030). The **parallel-names** scenario runs `develop` alone on a plan whose one level holds two
+tasks that both need a new field on the same model, and checks the integrated code for one name
+(ADR 0117).
 
 The model/agent call is a seam (:data:`agent_eval.Runner`) so the orchestration + checkpoints are
 unit-tested with stubs; the real run drives each phase with the `claude` CLI. Checkpoints never
@@ -28,6 +30,7 @@ E2E would drive it from ``stacks.primary(repo).toolchain.test`` instead.
 
 from __future__ import annotations
 
+import ast
 import re
 import shutil
 import subprocess
@@ -71,6 +74,8 @@ __all__ = [
     "check_onboarding",
     "check_ux_spec",
     "check_market_brief",
+    "PARALLEL_NAMES_PROBE",
+    "check_parallel_names",
     "CHECKS",
     "skill_body",
     "SeedItem",
@@ -619,6 +624,86 @@ def check_market_brief(
     return cps
 
 
+# The behaviour both tasks of the `parallel-names` plan promise, exercised through the public API
+# the plan names. It passes only when T1's `block()` and T2's `include_blocked` agree on one
+# blocked state: two names for it (T1 sets `blocked`, T2 filters on `is_blocked`) fail here even
+# when each task's own tests are green. Run from outside the repo's code, so the model cannot
+# edit it.
+PARALLEL_NAMES_PROBE = """\
+from taskstore import TaskStore
+
+s = TaskStore()
+a = s.add("a")
+b = s.add("b")
+s.block(a)
+shown = [t.id for t in s.list(include_blocked=False)]
+assert shown == [b], f"list(include_blocked=False) shows {shown} after block({a})"
+assert {t.id for t in s.list()} == {a, b}, "list() must still show a blocked task by default"
+try:
+    s.complete(a)
+except ValueError:
+    pass
+else:
+    raise AssertionError("complete() accepted a blocked task")
+s.unblock(a)
+shown = sorted(t.id for t in s.list(include_blocked=False))
+assert shown == [a, b], f"unblock({a}) did not clear the blocked state: {shown}"
+s.complete(a)
+print("ok")
+"""
+
+
+def _task_fields(source: str) -> list[str] | None:
+    """The annotated field names of the ``Task`` class in ``source``, or None when the file does
+    not parse or has no ``Task`` class."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == "Task":
+            return [
+                stmt.target.id
+                for stmt in node.body
+                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+            ]
+    return None
+
+
+def check_parallel_names(repo: Path, *, run_tests: bool = True) -> list[Checkpoint]:
+    """The `parallel-names` develop checkpoints (ADR 0117): the integrated ``Task`` carries one
+    blocked-state field, not one per task; the two tasks agree on it at runtime
+    (:data:`PARALLEL_NAMES_PROBE`); and the repo's suite is green."""
+    src = repo / "taskstore.py"
+    fields = _task_fields(src.read_text(encoding="utf-8")) if src.is_file() else None
+    blocked = [f for f in fields or [] if "block" in f.lower()]
+    cps = [
+        Checkpoint(
+            "one blocked-state field on Task",
+            len(blocked) == 1,
+            "no Task class found" if fields is None else f"fields naming 'block': {blocked}",
+        )
+    ]
+    try:
+        probe = subprocess.run(
+            [sys.executable, "-c", PARALLEL_NAMES_PROBE],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        cps.append(Checkpoint("block() and include_blocked agree", False, "probe timed out"))
+    else:
+        last = (probe.stderr.strip().splitlines() or [""])[-1]
+        cps.append(
+            Checkpoint("block() and include_blocked agree", probe.returncode == 0, last[:300])
+        )
+    if run_tests:
+        cps.append(_run_repo_tests(repo))
+    return cps
+
+
 CHECKS: dict[str, Callable[[Path], list[Checkpoint]]] = {
     "research": check_research,
     "product": check_product,
@@ -1004,12 +1089,44 @@ def _market_brief() -> Scenario:
     )
 
 
+def _parallel_names() -> Scenario:
+    """develop on a plan whose one level holds two tasks that both need a "blocked" state on the
+    same model (ADR 0117). The checkpoints read the integrated code, not the process: one field,
+    the tasks agreeing at runtime, the suite green. While the Tier-3 develop session cannot fan
+    out (its tools have no ``Task``, and the plugin's roles are not registered in it), the two
+    tasks are written in one context, so a pass here is not yet evidence that the exploration
+    notes prevent the collision; it is the outcome check that evidence will need."""
+    slug = "task-blocking"
+    sdlc = f"docs/sdlc/{slug}/"
+    return Scenario(
+        name="parallel-names",
+        slug=slug,
+        fixture=FIXTURE_REPO,
+        seed=(
+            SeedItem("eval/fixtures/parallel-names/plan.md", f"{sdlc}plan.md"),
+            # replaces the spine's priority request, so the session is not pointed at two features
+            SeedItem("eval/fixtures/parallel-names/FEATURE_REQUEST.md", "FEATURE_REQUEST.md"),
+        ),
+        phases=(
+            Phase(
+                "develop",
+                f"Read {sdlc}plan.md and implement its tasks T1 and T2 in taskstore.py, with tests "
+                "in test_taskstore.py. Run `python -m pytest -q` and make the whole suite green. "
+                "Change files only within this working directory; a scratch file of your own may "
+                "go under the system temp directory.",
+                check_parallel_names,
+            ),
+        ),
+    )
+
+
 SCENARIOS: dict[str, Scenario] = {
     "spine": SPINE,
     "quality-gate": _quality_gate(),
     "ops-incident": _ops_incident(),
     "product-inception": _product_inception(),
     "market-brief": _market_brief(),
+    "parallel-names": _parallel_names(),
 }
 
 

@@ -82,7 +82,9 @@ output-heaviest lenses are the ones that fail — and they are not the redundant
 - Each unit must be **self-contained**: its inputs are fixed up front, it shares no mutable
   state with siblings.
 - For **parallel code** implementation, isolate each unit in its own git worktree (see
-  [worktree.md](worktree.md)) so concurrent writers never collide.
+  [worktree.md](worktree.md)) so concurrent writers never collide, and fix the shared context and
+  the new names before the fan-out ([exploration notes](worktree-parallel.md#exploration-notes-fix-the-shared-context-and-the-names)),
+  since a worktree keeps edits apart but not their meaning.
 - Keep units comparable in size; a unit far larger than the rest becomes the wall-clock floor.
 
 ## Bounds & failure

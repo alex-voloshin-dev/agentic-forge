@@ -18,19 +18,51 @@ parallelism (a single chain) degrades to the plain one-worktree flow — no orch
 
 1. **Batch.** `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" plan-batches --plan <path>` → ordered **levels**; each level is a set of
    independent task ids.
-2. **Fan out (per level).** Create one worktree per task off the base branch and run a
+2. **Exploration notes (per level with more than one task).** See
+   [below](#exploration-notes-fix-the-shared-context-and-the-names); a one-task level skips it.
+3. **Fan out (per level).** Create one worktree per task off the base branch and run a
    `software-engineer` in each **concurrently** (Task fan-out — [fan-out-fan-in.md](fan-out-fan-in.md)),
    each scoped to its task, each **reading** the stack pack + `engineering-standards` from
-   `${CLAUDE_PLUGIN_ROOT}/skills/<pack>/SKILL.md` (off the listing — `Read`, not invoke).
-3. **Integrate (per level).** Merge the level's worktrees back into the base in a **deterministic
+   `${CLAUDE_PLUGIN_ROOT}/skills/<pack>/SKILL.md` (off the listing — `Read`, not invoke), and each
+   brief pointing to the level's notes file when step 2 wrote one.
+4. **Integrate (per level).** Merge the level's worktrees back into the base in a **deterministic
    order** (e.g. by task id), resolving conflicts as they surface — integration is where cross-task
    conflicts live, so it is explicit, not silent. If a conflict can't be resolved mechanically,
    route it back to the task's `software-engineer` (bounded by the review loop's N = 3) or surface
-   it and stop — the same stop discipline as review/QA.
-4. **Review the integrated level** with the [multi-aspect review](multi-aspect-review.md); loop back
+   it and stop — the same stop discipline as review/QA. Then hold the merged code against the
+   notes' names table: two names for one thing is fixed before the review.
+5. **Review the integrated level** with the [multi-aspect review](multi-aspect-review.md); loop back
    (bounded — [review-loop.md](review-loop.md)) on `changes`; run QA. Advance to the next level only
    when this one is integrated, approved, and green.
-5. **Clean up.** Remove each worktree once merged or abandoned (worktree.md).
+6. **Clean up.** Remove each worktree once merged or abandoned (worktree.md), and the level's
+   notes file with it.
+
+## Exploration notes: fix the shared context and the names
+
+Worktrees keep concurrent edits apart, not their meaning. Two tasks that each add a "blocked"
+field to the same model merge without a conflict as `blocked_since` and `blocked_on`, and the
+integrated code then has two names for one thing; the review can catch that only after the fact
+(ADR 0117). So before a level with more than one task fans out:
+
+1. **One exploration, read-only.** Delegate it to the [`reader`](../agents/reader.md) role (brief
+   shape: [cheap-delegation.md](cheap-delegation.md)). Input: the level's task entries from the
+   plan and the paths they name. Ask for the existing definitions the tasks will extend or call
+   (models, schemas, registries, config, public functions), the naming conventions next to them,
+   and where each task will change code, every item as `path:line`, within about 40 lines. The
+   reader reports; it does not choose names.
+2. **The notes file, written by you.** Put it outside the repository (the session's scratch or
+   temp directory), so it is never committed and every worktree reads the same copy. It holds the
+   reader's answer as the shared context, and a **names table**: for each task, the exact new
+   functions, fields, files and config keys it adds. A name two tasks both need is defined once in
+   the table (name, type, default) and each task adds that definition verbatim, so the merge keeps
+   one copy. When what they share is more than such a definition, run those tasks one after the
+   other instead of in parallel.
+3. **Briefs point, they don't restate.** Each engineer's `Task` prompt gives the notes file's path
+   in place of the shared context, binds the engineer to the names table, and asks it to report in
+   its change summary any new name outside the table.
+
+The step is done when the notes file exists and its table names every function, field, file and
+config key the level's tasks will add.
 
 ## Contention (ADR 0074 — isolation is not automatic)
 
@@ -60,4 +92,5 @@ A worktree isolates the *source tree*. It does not isolate what the build and th
 
 Built on [worktree.md](worktree.md) + [fan-out-fan-in.md](fan-out-fan-in.md); the integrated diff
 feeds [multi-aspect-review.md](multi-aspect-review.md), bounded by [review-loop.md](review-loop.md).
-Batching is the tested `plan-batches`.
+Batching is the tested `plan-batches`; the exploration notes come from one
+[`reader`](../agents/reader.md) (ADR 0116).

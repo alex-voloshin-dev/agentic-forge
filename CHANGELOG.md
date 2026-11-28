@@ -28,6 +28,23 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     early) and 8 (an intermediate level whose later requirements are not due), with their plans as `tree/`
     fixtures. Tier-0: `tests/test_spec_compliance_review.py` pins the orchestrators' instruction and the role's
     checks. Not yet run live.
+- **Exploration notes before a parallel develop level** (R3, ADR 0117). Worktrees keep parallel edits apart but not
+  their meaning: two tasks can each add a field for the same thing under different names and still merge cleanly.
+  - **The step.** When a level has more than one task, one `reader` gathers the code context the tasks share
+    (definitions they extend, conventions, where each will change code, all `path:line`). The orchestrator writes a
+    notes file outside the repository with that context and a names table: the exact new functions, fields, files and
+    config keys each task adds. A name two tasks both need is defined once and added verbatim by each; when they share
+    more, the tasks run one after the other. Each engineer's brief points to the file instead of restating the
+    context, and integration checks the merged code against the table. A one-task level skips it.
+  - **Where.** The procedure is in `plugin/patterns/worktree-parallel.md` ("Exploration notes"); `develop` steps 2-3
+    and `fan-out-fan-in.md` point to it.
+  - **Tier-3 `parallel-names`.** One `develop` phase on a plan whose one level holds two tasks that both need a
+    "blocked" state on `Task`. The checkpoints are deterministic: one `Task` field naming `block` (read with `ast`), a
+    runtime probe of `block()` / `list(include_blocked=False)` / `complete()` / `unblock()` the model cannot edit, and
+    the suite green. Stub tests show two names failing while the suite stays green. **Limit:** the Tier-3 develop
+    session cannot fan out (no `Task` tool, the roles not registered), so a pass is not yet evidence for the notes.
+    `eval.yml`'s live job runs scenarios by name and does not include it. Tier-0 pins the instruction
+    (`tests/test_parallel_exploration_notes.py`).
 
 ### Changed
 
