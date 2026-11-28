@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: Technical design for a feature or module — components, key decisions as ADRs, and risks, written to docs/sdlc/<feature>/ from an approved PRD. Use to design the architecture or technical approach, decide how to build it, write a tech design, or write an ADR. This is the how; not requirements (product), task breakdown (plan), or building it (develop).
+description: Technical design of a feature or module from a PRD — components, key decisions as ADRs, and risks. Use to design the architecture or technical approach, decide how to build it, or write a tech design or an ADR. This is the how; not requirements (product), task breakdown (plan), or building it (develop).
 allowed-tools: Read, Grep, Glob, Bash, Write, Task
 ---
 

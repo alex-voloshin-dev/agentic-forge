@@ -1,6 +1,6 @@
 ---
 name: product
-description: Product requirements — turn an existing research brief INTO a PRD (goals, non-goals, success metrics, acceptance criteria) with user stories, and assess the current product. Use to write a PRD, define requirements, goals or acceptance criteria, specify what to build, or write user stories. Producing the brief itself is research; not the technical design (architecture), task planning (plan), or market and pricing work (marketing).
+description: Product requirements — turn an existing research brief INTO a PRD with goals, non-goals, success metrics, acceptance criteria and user stories, or assess the current product. Use to write a PRD, define requirements or acceptance criteria, or specify what to build. Producing the brief itself is research; not the technical design (architecture), task planning (plan), or market and pricing work (marketing).
 allowed-tools: Read, Grep, Glob, Bash, Task, Write
 ---
 

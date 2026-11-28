@@ -1,6 +1,6 @@
 ---
 name: incident-response
-description: Drive a production incident — classify severity (sev1-4), capture impact and timeline, coordinate mitigation, and draft a postmortem, recorded as an incident handoff. Use for an outage or production issue, to triage or classify an incident, coordinate the response, or write a postmortem. Not routine deploy health checks (deploy-watch) or cutting a release (release).
+description: Incident response for a production outage — classify severity (sev1-4), capture impact and timeline, coordinate mitigation, and draft the postmortem. Use for an outage or production issue, to triage an incident, or to write a postmortem. Not routine deploy health checks (deploy-watch) or cutting a release (release).
 allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
 ---
 

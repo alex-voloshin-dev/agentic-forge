@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: Dedicated SECURITY review or audit of a component, module, service or design — threat surface, authz, secrets, dependencies, input handling — via the security-engineer role, recorded as a review handoff. Use whenever the request is about security, however deep — is this secure, find vulnerabilities, audit for security, threat-model a flow. A general deep audit for bugs or gaps is deep-review; a routine diff review is code-review.
+description: Dedicated SECURITY review or audit of a component, module, service or design — threat surface, authz, secrets, dependencies, input handling. Use whenever the request is about security, however deep — is this secure, find vulnerabilities, threat-model a flow. A general deep audit for bugs or gaps is deep-review; a routine diff review is code-review.
 allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
 ---
 

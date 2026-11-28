@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Dependency-ordered WORK plan — break a technical design into implementation tasks with dependencies, checkpoints and deferred items, written to plan.md. Use to plan or sequence the engineering work, set the build order, or turn a design into a work plan. A test or QA plan is qa-test-strategy; not the design itself (architecture) or writing code (develop).
+description: Dependency-ordered WORK plan — break a technical design into implementation tasks with checkpoints and deferred items, in plan.md. Use to plan or sequence the engineering work, set the build order, or turn a design into a work plan. A test or QA plan is qa-test-strategy; not the design itself (architecture) or writing code (develop).
 allowed-tools: Read, Grep, Glob, Bash, Task, Write
 ---
 

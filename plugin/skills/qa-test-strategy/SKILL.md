@@ -1,6 +1,6 @@
 ---
 name: qa-test-strategy
-description: Test strategy for a change or feature — risk areas, test levels (unit, integration, e2e, perf, security) and prioritized test cases, via the qa-engineer role, recorded as a test-strategy handoff. Use whenever the ask is what or how to test — a test strategy, a QA or test plan, which levels to test at. Not a work plan (plan), writing the tests (develop), or reviewing code (code-review).
+description: Test strategy for a change or feature — risk areas, test levels (unit, integration, e2e, perf, security) and prioritized test cases. Use whenever the ask is what or how to test — a test strategy, a QA or test plan, which levels to test at. Not a work plan (plan), writing the tests (develop), or reviewing code (code-review).
 allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
 ---
 

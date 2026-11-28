@@ -154,8 +154,10 @@ class Report:
 # on weight trips it, an equal-length rewording does not. Raising the constant is the budget
 # review, visible in the diff. ADR 0105 moved it DOWN to the measured shipped listing (10,257 ->
 # 6,910 chars, 17 -> 16 skills: shorter descriptions, skill-factory no longer shipped), so the
-# saved space cannot quietly fill again. Only shipped skills count; maintainer skills do not.
-LISTING_BUDGET_CHARS = 6_910
+# saved space cannot quietly fill again, and its second pass moved it down again (6,910 -> 5,970:
+# collapsed synonym triggers and identity the bodies carry). Only shipped skills count;
+# maintainer skills do not.
+LISTING_BUDGET_CHARS = 5_970
 _LISTING_NAMESPACE = "agentic-forge:"
 _CHARS_PER_TOKEN = 4  # the usual English estimate; tiktoken is not a dependency of Tier-0
 

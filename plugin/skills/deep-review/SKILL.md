@@ -1,6 +1,6 @@
 ---
 name: deep-review
-description: Deep, multi-lens review of a non-trivial target (doc set, design, architecture, sizeable PR, or the working tree) — independent reviewers per lens, every finding verified against the source, one prioritized report with fixes. Use whenever the ask is for depth — a deep, thorough, rigorous or adversarial review, an audit for everything wrong, contradictions, gaps or risks, or a second opinion — even of a PR. A security audit is security-review; for a quick standard lint of a small diff use code-review.
+description: Deep, multi-lens review of docs, a design, architecture or a sizeable PR, every finding verified against the source, in one prioritized report. Use whenever the ask is for depth — a deep, thorough, rigorous or adversarial review, an audit for everything wrong, contradictions, gaps or risks, or a second opinion — even of a PR. A security audit is security-review; for a quick standard lint of a small diff use code-review.
 allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Task
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Standard review of a code change — a diff, pull request, or the develop-phase branch — for correctness, security, integration/API and style, returning an approve/changes verdict and a review.md handoff. Use for a normal pre-merge review or the spine's review phase. For a deep, thorough, rigorous or adversarial review, or for reviewing docs or a design, use deep-review.
+description: Standard code review of a change — a diff, pull request or the develop-phase branch — for correctness, security, integration and style, with an approve/changes verdict and a review.md handoff. Use for a normal pre-merge review or the spine's review phase. For a deep, thorough, rigorous or adversarial review, or for reviewing docs or a design, use deep-review.
 allowed-tools: Read, Grep, Glob, Bash, Task, Write
 ---
 
