@@ -246,8 +246,10 @@ def test_findings_as_a_review_header_with_synonyms() -> None:
         ([1], "finding 1 must be a JSON object"),
         ([_finding(severity="critical")], "'severity' must be one of"),
         ([_finding(severity=None)], "'severity' must be one of"),
-        ([_finding(location="")], "needs a 'location'"),
-        ([_finding(location=3)], "needs a 'location'"),
+        ([_finding(location=3)], "'location' must be a string"),
+        ([_finding(location=["a.py:1"])], "'location' must be a string"),
+        ([_finding(location={"path": "a.py"})], "'location' must be a string"),
+        ([_finding(location=False)], "'location' must be a string"),
         ([_finding(location="x" * 501)], "over 500"),
         ([{**_finding(), "issue": ""}], "needs an 'issue'"),
         ([{k: v for k, v in _finding().items() if k != "issue"}], "needs an 'issue'"),
@@ -565,6 +567,55 @@ def test_a_finding_in_a_deleted_file_sits_on_its_nearest_removed_line(
     assert (comment["path"], comment["line"], comment["side"]) == ("gone.py", line, "LEFT")
     assert built.threads == [pr_review.HoldThread(location, "gone.py", line, "LEFT")]
     assert f"also posted as a thread on `gone.py:{line}` (a removed line)" in built.payload["body"]
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n\t"])
+def test_a_finding_with_no_location_is_a_body_only_finding(blank: str) -> None:
+    """A finding about the PR description has no file (field item 12, thread f54c250c)."""
+    entries: list[dict[str, Any]] = [
+        {k: v for k, v in _finding(issue="The PR text is stale.").items() if k != "location"},
+        _finding(location=None, issue="No test plan."),
+        _finding(location=blank, issue="No changelog entry."),
+    ]
+    review = pr_review.parse_findings(entries)
+    assert [f.location for f in review.findings] == ["", "", ""]
+    built = _build(entries)
+    assert built.payload["comments"] == []
+    assert built.threads == []
+    assert [(p.location, p.inline, p.reason) for p in built.placements] == [
+        ("", False, "the finding has no location")
+    ] * 3
+    body = built.payload["body"]
+    assert "0 inline, 3 below" in body
+    for issue in ("The PR text is stale.", "No test plan.", "No changelog entry."):
+        assert issue in body
+    assert body.count("**major** · _no location_") == 3
+    assert "``" not in body  # no empty code span stands in for the location
+    assert "_(the finding has no location.)_" in body
+
+
+def test_on_your_own_pr_a_finding_with_no_location_gets_a_no_location_thread() -> None:
+    built = _held([_finding(location=None, issue="The PR text is stale.")])
+    [comment] = built.payload["comments"]
+    assert (comment["path"], comment["line"], comment["side"]) == ("src/app.py", 2, "RIGHT")
+    assert comment["body"].startswith(
+        f"Finding without a file:line. {_NOTE}\n\n**major** · _no location_"
+    )
+    assert "The PR text is stale." in comment["body"]
+    assert "_(the finding has no location.)_" in comment["body"]
+    assert built.threads == [pr_review.HoldThread("", "src/app.py", 2, "RIGHT")]
+    assert built.warnings == []
+    assert (
+        "_(the finding has no location; also posted as a thread on `src/app.py:2`.)_"
+        in built.payload["body"]
+    )
+
+
+def test_on_your_own_pr_a_finding_with_no_location_and_no_anchor_warns() -> None:
+    built = _held([_finding(location="")], diff="")
+    assert built.payload["comments"] == [] and built.threads == []
+    assert built.warnings == [pr_review.NO_ANCHOR_WARNING]
+    assert "_no location_" in built.payload["body"]
 
 
 def test_a_finding_without_a_location_gets_a_thread_on_the_first_added_line() -> None:

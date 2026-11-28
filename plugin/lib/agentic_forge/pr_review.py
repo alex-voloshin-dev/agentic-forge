@@ -79,6 +79,9 @@ _HOLD_NOTE = (
 )
 _OUTSIDE_PREFIX = "Finding at {location}. " + _HOLD_NOTE
 _NO_LOCATION_PREFIX = "Finding without a file:line. " + _HOLD_NOTE
+# How a finding with no location at all is headed, and why it is not inline.
+_NO_LOCATION_TEXT = "_no location_"
+_NO_LOCATION_REASON = "the finding has no location"
 NO_ANCHOR_WARNING = (
     "nothing in the diff to anchor a thread on; this review will not hold a merge"
 )
@@ -113,7 +116,8 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 @dataclass(frozen=True)
 class Finding:
-    """One finding, in the shape the review handoff and the reviewer roles emit."""
+    """One finding, in the shape the review handoff and the reviewer roles emit. ``location`` is
+    ``""`` for a finding with none (about the PR as a whole): it is never placed inline."""
 
     severity: str
     location: str
@@ -202,9 +206,15 @@ def _finding(entry: Any, index: int) -> Finding:
     severity = entry.get("severity")
     if severity not in SEVERITIES:
         raise ValueError(f"finding {index}: 'severity' must be one of {', '.join(SEVERITIES)}")
+    # A finding about the PR as a whole (its description, the design) has no file: a location left
+    # out, null or blank is a body-only finding, kept as "". Any other non-string is refused.
     location = entry.get("location")
-    if not isinstance(location, str) or not location.strip():
-        raise ValueError(f"finding {index} needs a 'location' (file:line)")
+    if location is None:
+        location = ""
+    if not isinstance(location, str):
+        raise ValueError(
+            f"finding {index}: 'location' must be a string (file:line), or left out"
+        )
     if len(location) > _MAX_LOCATION_CHARS:
         raise ValueError(f"finding {index}: 'location' is over {_MAX_LOCATION_CHARS} characters")
     issue = _text(entry, _ISSUE_KEYS, index)
@@ -222,11 +232,13 @@ def parse_findings(data: Any) -> Review:
     ``findings`` (and optionally ``verdict`` and ``summary``), as a ``review.md`` header has them;
     its other keys are ignored.
 
-    Each finding needs ``severity`` (the handoff vocabulary), ``location``, ``issue`` (or its
-    synonym ``description``) and ``suggestion`` (or ``fix``); ``evidence`` is optional and other
-    keys are ignored. Without a ``verdict`` it is derived: any blocker or major is ``changes``. A
-    given ``approve`` over a blocker or major is refused, since the review rule says it cannot be
-    one. Raises ``ValueError`` saying what is wrong."""
+    Each finding needs ``severity`` (the handoff vocabulary), ``issue`` (or its synonym
+    ``description``) and ``suggestion`` (or ``fix``); ``location`` (``file:line``) and ``evidence``
+    are optional and other keys are ignored. A location left out, null or blank is kept as ``""``:
+    a finding about the PR as a whole, which goes into the body only. Without a ``verdict`` it is
+    derived: any blocker or major is ``changes``. A given ``approve`` over a blocker or major is
+    refused, since the review rule says it cannot be one. Raises ``ValueError`` saying what is
+    wrong."""
     verdict: Any = None
     summary: Any = ""
     if isinstance(data, dict):
@@ -485,8 +497,9 @@ def _location_code(location: str) -> str:
 def _comment_text(finding: Finding) -> str:
     """A finding as Markdown. Each field starts on a line of its own: a fence in it opens a block
     there, not an inline span that a blank line in the code would break open."""
+    where = _location_code(finding.location) if finding.location else _NO_LOCATION_TEXT
     parts = [
-        f"**{finding.severity}** · {_location_code(finding.location)}",
+        f"**{finding.severity}** · {where}",
         finding.issue,
         "**Fix:**\n" + finding.fix,
     ]
@@ -611,6 +624,8 @@ def reviewable_problem(head: PrHead, reviewed: str) -> str | None:
 
 
 def _placement(finding: Finding, diff: _DiffMap) -> tuple[Placement, dict[str, Any]]:
+    if not finding.location:
+        return Placement(finding.location, False, _NO_LOCATION_REASON), {}
     parsed = parse_location(finding.location)
     if parsed is None:
         return Placement(finding.location, False, "no file:line in the location"), {}
