@@ -60,7 +60,8 @@ component to the standard **at its canonical location**:
 | Shared script | `plugin/lib/agentic_forge/<name>.py` + pytest under `tests/` (pytest is the script's contract; a `script`-type evals.json is reserved for future use) |
 | Skill-specific script | `plugin/skills/<skill>/scripts/`, referenced via `${CLAUDE_SKILL_DIR}` |
 
-Keep skill bodies under 500 lines and push detail into `references/`.
+Keep skill bodies under 500 lines and push detail into `references/`; run the
+[pruning tests](references/skill.md#pruning-tests) on the body before the gate.
 
 **D. Gate.** Run the eval pyramid (see [references/eval-loop.md](references/eval-loop.md)):
 Tier 0 (`python dev/validate.py` + `pytest` + `ruff` + `mypy`), then for skills the

@@ -8,11 +8,9 @@ allowed-tools: Bash, Read, Grep, Glob, Edit, Write, Task
 # PR watch (manual utility)
 
 Interactive babysitting for one PR: snapshot → report → paced re-poll → report *transitions* →
-stop at a terminal state. The outward-action machinery (reply / resolve / push argv builders,
-idempotent thread triage, the never-force-push invariant — merging is opt-in behind
-`pr_watcher.auto_merge` plus the `merge_readiness` gate, ADR 0063/0067) is the tested
-`agentic_forge.pr_watch` lib (ADR 0044/0045), reached through `bin/af.py` (ADR 0104); this skill wires it to a live session. Production
-audit logs motivated it: 232 hand-rolled `gh pr view` polls in one week.
+stop at a terminal state. The outward-action machinery (argv builders, idempotent thread triage,
+the merge gate) is the tested `agentic_forge.pr_watch` lib (ADR 0044/0045, 0063/0067), reached
+through `bin/af.py` (ADR 0104); this skill wires it to a live session.
 
 ## When to use
 
@@ -102,9 +100,8 @@ Per pass, in this order:
 
 1. **Snapshot** (step 2 above) — one GraphQL read gives threads, mergeable, draft, `createdAt`,
    the check rollup, and review authors.
-2. **Conflicts.** `CONFLICTING` → merge the base **into** the PR branch (never the reverse, never
-   `--force`), then push. If it can't resolve mechanically, post the conflict notice **once**
-   (`pr-conflict-notice` first) and keep watching — do not merge a conflicted PR.
+2. **Conflicts.** `CONFLICTING` → resolve it as [Conflicts](#conflicts) says, then push; do not
+   merge a conflicted PR.
 3. **Triage every actionable thread** (`pr-state`'s `plan.threads`; capped at `max_threads`) — **on the
    merits, one at a time**:
    - **Valid** → fix it. A non-trivial fix is a code change, so it goes where code changes go:
@@ -130,9 +127,8 @@ Per pass, in this order:
    next pass. If open **and** this pass pushed nothing: run `pr-state`'s `merge`, which is pinned to the head
    that same read saw, and which is null unless the gate is open and merging is on here; then **confirm by reading the PR** — `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" pr-merged --repo-slug <owner/repo> --number <n>`. `gh pr merge` is
    **not atomic**: it merges on GitHub and *then* does local work (branch switch, branch delete)
-   that can fail on its own, so a non-zero exit does **not** mean the PR is unmerged (observed:
-   `fatal: 'master' is already used by worktree` — exit non-zero, PR merged). Report the outcome
-   from the PR's state, never from the command's exit status.
+   that can fail on its own, so a non-zero exit does **not** mean the PR is unmerged (ADR 0065).
+   Report the outcome from the PR's state, never from the command's exit status.
 
    There is **no separate wait for an external reviewer**: right after the PR opens its checks are
    `PENDING`, so the first pass can't merge, and the earliest merge is one `poll_seconds` later —

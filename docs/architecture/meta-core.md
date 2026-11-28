@@ -191,7 +191,7 @@ measure it: the activation stand loads the plugin into a fresh repo, where the s
 exist.
 
 A router-pattern skill: a lean `SKILL.md` (well under the 500-line cap) plus references per component type
-(`skill.md`, `agent.md`, `script.md`) and the `eval-loop.md` guide, with templates in
+(`skill.md`, with the pruning tests a body is held to (ADR 0117); `agent.md`, `script.md`) and the `eval-loop.md` guide, with templates in
 `assets/`. It encodes the standing process — **contract → evals → implementation → gate** —
 and refuses to write a component body before its `evals/evals.json` exists. v1 builds
 skills, subagents, and Python scripts.

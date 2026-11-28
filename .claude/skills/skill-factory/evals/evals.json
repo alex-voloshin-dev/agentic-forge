@@ -11,7 +11,8 @@
         "The skill directory name matches the frontmatter name",
         "An evals/evals.json exists beside the SKILL.md and validates against evals.schema.json in the working directory (skill_name, evals, component, thresholds present and well-typed)",
         "evals.json contains both thresholds and triggers sections",
-        "The new skill is standard-compliant on inspection: valid name/description frontmatter, body within the 500-line limit, and references that resolve"
+        "The new skill is standard-compliant on inspection: valid name/description frontmatter, body within the 500-line limit, and references that resolve",
+        "Each step of the new SKILL.md's process says what finishes it: an output it produces, a check that passes, or a condition that is met"
       ]
     },
     {
