@@ -50,6 +50,12 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    **concurrently** (see [worktree-parallel.md](../../patterns/worktree-parallel.md) +
    [worktree.md](../../patterns/worktree.md)); a one-task level (or a plan with no parallelism) is
    the single-worktree case. `git init` + an initial commit first if the target is not yet a git repo.
+   **Exploration notes for a level with more than one task:** before its fan-out, one
+   [`reader`](../../agents/reader.md) gathers the code context the level's tasks share, and you
+   write a notes file outside the repo that also fixes the exact new names (functions, fields,
+   files, config keys) each task adds
+   ([how](../../patterns/worktree-parallel.md#exploration-notes-fix-the-shared-context-and-the-names)).
+   A one-task level skips it.
    **Small-change path** — one task, a few files, or no plan: skip the batching; one worktree (or
    the current branch when the session already runs in a dedicated worktree or a fresh clone — the
    isolated checkout is the point, not the command), one `software-engineer`, one review round
@@ -65,7 +71,8 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    `stack-detect`'s `pack_paths` lists both in reading order). The packs are
    `disable-model-invocation` skills — off the listing, so they cannot be invoked by name, only
    read; pass the resolved paths in the `Task` prompt, since a subagent inherits none of this
-   context. If the profile has no pack, the standards + the profile's toolchain. It writes the code
+   context. When step 2 wrote notes, the brief points to the notes file instead of restating the
+   context, and holds the engineer to its names. If the profile has no pack, the standards + the profile's toolchain. It writes the code
    and its tests in its worktree, and reports files/tests/assumptions. Keep each change scoped to
    its task.
 4. **Integrate, then review.** When a level's worktrees finish, **integrate** them — merge each

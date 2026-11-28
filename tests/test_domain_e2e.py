@@ -439,6 +439,7 @@ def test_scenarios_registered() -> None:
         "ops-incident",
         "product-inception",
         "market-brief",
+        "parallel-names",
     }
     for scn in SCENARIOS.values():
         assert isinstance(scn, Scenario) and scn.phases

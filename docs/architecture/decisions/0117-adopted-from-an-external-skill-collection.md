@@ -71,6 +71,44 @@ spec lens is the next step.
 path(s) and the scope to the reviewer), the role's three checks and scope rule, and that cases 6 to 8 hand the role the
 spec their prompt names.
 
+### 2. R3: exploration notes before a parallel develop level
+
+**The gap.** A worktree per task keeps concurrent edits apart, not their meaning. The source's own example: two
+tasks add `blockedSince` and `blockedOn` to the same model, both merge cleanly, and the code now has two names for one
+thing. We catch such a semantic collision after the fact (the integrated multi-aspect review, code-review's
+concurrent-change lens); nothing agreed the shared context and the new names before the tasks started, and each
+engineer read the same code again on its own.
+
+**The step.** When a dependency level has more than one task, before its fan-out:
+
+1. one read-only exploration by the [`reader`](0116-the-reader-role-the-clerk-deferred.md) role returns, anchored and
+   capped, the existing definitions the tasks extend or call, the conventions next to them, and where each task will
+   change code. The reader reports; it does not choose;
+2. the orchestrator writes a notes file outside the repository (scratch, never committed) holding that context and
+   a **names table**: the exact new functions, fields, files and config keys each task adds. A name two tasks both
+   need is defined once and added verbatim by each, so the merge keeps one copy; when they share more than that, the
+   tasks run one after the other;
+3. each engineer's brief points to the notes file instead of restating the context and holds the engineer to the
+   table; a name outside it is reported in the change summary. Integration checks the merged code against the table.
+
+A one-task level skips it. The procedure lives in `plugin/patterns/worktree-parallel.md` ("Exploration notes");
+`develop` steps 2 and 3 and `fan-out-fan-in.md`'s partitioning rule point there. The orchestrator, not a subagent,
+writes the file, because `reader` is read-only; exploring in the orchestrator's own context would spend the context
+the step is meant to save.
+
+**Measured how.** develop has no Tier-2 of its own (ADR 0017), so the check is a Tier-3 scenario,
+`parallel-names`: one `develop` phase on a plan whose single level holds two tasks that both need a "blocked" state on
+`Task`. Its checkpoints are deterministic: exactly one `Task` field naming `block` (read with `ast`), a probe outside
+the model's reach showing the two tasks agree at runtime, and the suite green. Stub-phase tests show one name passing
+and two names failing both the name and the runtime checkpoint while the suite stays green.
+
+**Its limit, stated.** The Tier-3 develop session has no `Task` tool and the plugin's roles are not registered in it,
+so it writes both tasks in one context and cannot produce the collision. Until the harness can fan out, a pass is the
+outcome check the measurement needs, not evidence that the notes work. The brief's measurement (collisions reaching
+the integrated review, and tokens and time per level, with and without notes) needs that fan-out. A Tier-0 test pins
+the instruction meanwhile (`tests/test_parallel_exploration_notes.py`). `eval.yml` runs its live Tier-3 scenarios by
+name and does not include this one; changing the workflow is the maintainer's call.
+
 ## Not adopted
 
 From the same brief, with the reason for each:
@@ -92,3 +130,5 @@ From the same brief, with the reason for each:
   says which line.
 - The reviewer reads one more file when a spec exists. No new role, no new subagent per round.
 - Until Tier-2 cases 6 to 8 run, the folded check is unmeasured.
+- A parallel level costs one `reader` session and one small file before its fan-out, and each engineer's brief
+  gets shorter. A one-task level pays nothing.

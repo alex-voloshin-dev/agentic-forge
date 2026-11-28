@@ -188,8 +188,9 @@ so the baseline can't be poisoned.
 
 ### Tier-3 — `dev/run_spine_e2e.py` (E2E scenarios)
 
-Each of the five scenarios (`spine`, `quality-gate`, `ops-incident`, `product-inception`,
-`market-brief`) carries one feature through a chain of phases. Each phase is one headless `claude`
+Each of the six scenarios (`spine`, `quality-gate`, `ops-incident`, `product-inception`,
+`market-brief`, `parallel-names`) carries one feature through a chain of phases (`parallel-names`,
+ADR 0117, is one `develop` phase; the `quality` job does not run it, so run it by name). Each phase is one headless `claude`
 session in a fresh copy of a fixture repo, and each is followed by deterministic checkpoints, with
 no LLM judge ([domain-e2e.md](architecture/domain-e2e.md), ADR 0030).
 
