@@ -34,13 +34,20 @@ guidance has no automated eval. So each decision names the measurement that conf
 plan, PRD or ux-spec as the spec. A missing acceptance criterion, behaviour nobody asked for, or a requirement met in
 the wrong way could pass a review that only looked for defects.
 
-**The check.** When the caller names a spec, the reviewer reads it and answers the requirement-coverage question for
-the diff in three parts, each finding quoting the spec line it rests on:
+**The check.** When the caller names a spec, the reviewer reads it and answers the requirement-coverage question in
+three parts, each finding quoting the spec line it rests on:
 
-- requirements **missing or partial**;
-- behaviour **not asked for** (scope creep), with the line that defers or excludes it, or a statement that no
-  requirement in scope mentions it;
+- requirements **missing or partial** in the resulting source tree (one the diff breaks included);
+- behaviour **not asked for** (scope creep) that the diff adds, with the line that defers or excludes it, or a
+  statement that no requirement in scope mentions it;
 - requirements **implemented wrong**.
+
+**Coverage is judged against the resulting tree, not the diff.** The caller passes the source as it stands after the
+change (develop: the integrated base; code-review: the repo, or for a pull request a detached worktree of the reviewed
+head), and the reviewer reads it with Read and Grep. A requirement met by code the diff did not touch is met: a
+resumed develop run or a follow-up PR implements only part of the spec, and judging coverage by the diff alone would
+report the rest as missing. The diff is what the reviewer uses to find added behaviour and regressions. A first
+version defined "missing" against the diff; the second review round (external lens) found that misfire.
 
 The wording follows the "Requirement coverage" lens deep-review already uses for designs (every requirement maps to a
 component, no orphan requirement or component), applied to a diff. The questions and the scope rule live in one place,
@@ -70,19 +77,24 @@ unless the caller (develop or the user) names the tasks the change implements.
 
 **Where the spec comes from.** `code-review` (step 1) and `develop` (step 1, used in step 4) resolve it with
 `af.py artifact-home --kind plan`: each of `documents.plan`, `documents.prd` and `documents.ux` whose `exists` is true,
-passed by its `arg` (develop passes only `documents.plan` before its last level). No slug or no document means no spec
+passed by its `arg` (develop passes only `documents.plan` before its last level). For a pull request, code-review runs
+`artifact-home` against the detached worktree of the head it pinned (`git worktree add --detach <dir> <sha>`, the
+command its trial merge already uses), so a spec the PR adds or changes is read as the PR has it, not from the local
+checkout. No slug or no document means no spec
 check.
 
 **Folded, not a new lens.** The three questions ride on the existing correctness `reviewer`: no extra subagent per
 round. The source keeps its spec axis separate so that one axis does not mask another. Which is right here is decided
-by measurement: reviewer Tier-2 cases 6 to 9 (a missing acceptance criterion, a deferred feature implemented early,
-a level-1 diff whose later requirements must not be reported, and a cumulative level-2 diff where T1's code from level
-1 is not "not asked for" and T3, due later, is not "missing"). If the folded check misses them, a separate
+by measurement: reviewer Tier-2 cases 6 to 10 (a missing acceptance criterion, a deferred feature implemented early,
+a level-1 diff whose later requirements must not be reported, a cumulative level-2 diff where T1's code from level
+1 is not "not asked for" and T3, due later, is not "missing", and a follow-up change whose diff implements only T2
+while T1 sits in unchanged source the case provides, so T1 must not be reported missing). If the folded check misses them, a separate
 spec lens is the next step.
 
 **Pinned.** `tests/test_spec_compliance_review.py` holds the instruction in code-review and develop (pass the spec
 path(s) and the scope to the reviewer; develop's `<start>` and the cumulative diff; plan-only before the last level),
-the role's three checks and cumulative scope rule, and that cases 6 to 9 hand the role the spec their prompt names;
+the role's three checks and cumulative scope rule, the resulting-tree rule, the PR head worktree for the spec, and that cases 6 to 10 hand the role the spec their
+prompt names; case 10's T1 is in its source file and in none of its diff's added lines;
 case 9's diff holds T1 and T2 and no T3, and cases 8-9 add the new field last (a field inserted before `done` would
 break positional construction, which an approve case must not carry).
 
@@ -188,7 +200,7 @@ From the same brief, with the reason for each:
 - A review with a spec at hand can now fail a change for what the spec says, not only for defects, and the finding
   says which line.
 - The reviewer reads one more file when a spec exists. No new role, no new subagent per round.
-- Until Tier-2 cases 6 to 9 run, the folded check is unmeasured. Every develop review now reads a diff that grows
+- Until Tier-2 cases 6 to 10 run, the folded check is unmeasured. Every develop review now reads a diff that grows
   with the run, the cost of letting each level's check see what earlier levels did.
 - A parallel level costs one `reader` session and one small file before its fan-out, and each engineer's brief
   gets shorter. A one-task level pays nothing.

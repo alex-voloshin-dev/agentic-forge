@@ -86,7 +86,9 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    `code-review` engine: `reviewer` + `security-engineer` + the stack's lint/type tools from the
    profile/repo). The LLM reviewers receive the diff as input and need no git access; the lint/type
    aspect runs the stack tools on the integrated files. **Pass the spec path(s) to the reviewer**
-   ([spec check](../../agents/reviewer.md#against-a-spec)): after an intermediate level, step 1's
+   ([spec check](../../agents/reviewer.md#against-a-spec)), and the integrated base's path as the
+   source tree it judges coverage against (the diff shows what this run changed): after an
+   intermediate level, step 1's
    `documents.plan` (its `arg`) with the ids of the tasks completed so far, this level's and every
    earlier one's; at the last level, each of `documents.plan`, `documents.prd` and `documents.ux`
    with `exists` true, with the whole spec in scope. A PRD or ux-spec has no task ids, so it is
