@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut and tag a release — decide the next version and write that release's notes and changelog from all commits since the last tag. Use to cut or prepare a release, tag or bump a version, decide the next version number, or assemble the release notes. Not a single CHANGELOG entry during development, deploy monitoring (deploy-watch), or incident handling (incident-response).
+description: Cut and tag a release — decide the next version number (bump) and write its release notes and changelog from the commits since the last tag. Use to cut or prepare a release. Not a single CHANGELOG entry during development, deploy monitoring (deploy-watch), or incident handling (incident-response).
 allowed-tools: Read, Grep, Glob, Bash, Write, Edit
 ---
 

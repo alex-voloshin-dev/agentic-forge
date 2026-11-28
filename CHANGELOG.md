@@ -7,6 +7,22 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Changed
+
+- **The always-on skill listing is 5,970 characters, down from 6,910** (about 1,490 tokens, 16 skills; ADR 0105
+  amended). The listing is one budget shared with every plugin a user loads, so a shorter one leaves more room for
+  theirs. A second pass over the 16 descriptions applied three rules:
+  - each description leads with the word that names the job;
+  - a branch that was named twice, once in the job clause and again in "Use to", is named once;
+  - what the body already says goes: role names, handoff file names, output paths, "fan out parallel tracks",
+    "Use for any of these".
+
+  What stays: every "Not X (use Y)" pointer that a should-not-trigger prompt relies on, the routing-fix words ADR 0105
+  lists, and every word a pre-router hit depends on. Five words the first draft cut came back for that last reason.
+  The pre-router self-check is unchanged prompt for prompt (recall 0.463, 37/80; precision 0.974).
+  `validation.LISTING_BUDGET_CHARS` moves down to 5,970. Only the `description:` lines changed. Tier-1 and Tier-1b
+  are still to run on the batch.
+
 ### Fixed
 
 - **`af.py pr-review` takes a finding with no `location`** (field item 12, thread f54c250c; ADR 0110, amendment

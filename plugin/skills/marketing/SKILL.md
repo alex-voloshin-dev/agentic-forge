@@ -1,6 +1,6 @@
 ---
 name: marketing
-description: Outward-facing marketing work with cited evidence — market and competitor analysis, go-to-market strategy and positioning, offer, pricing and packaging design, landing, social and ad copy, and GEO/SEO audits of a page for AI-search citability. Use for any of these. Not product requirements or a PRD (product), researching a feature or technical approach (research), or system design (architecture).
+description: Marketing work — market and competitor analysis, go-to-market strategy and positioning, offer, pricing and packaging design, landing, social and ad copy, and GEO/SEO audits of a page for AI-search citability. Not product requirements or a PRD (product), researching a feature or technical approach (research), or system design (architecture).
 allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit, WebSearch, WebFetch
 ---
 

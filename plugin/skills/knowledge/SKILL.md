@@ -1,6 +1,6 @@
 ---
 name: knowledge
-description: Our project memory in the repo's Obsidian vault (docs/knowledge/). CAPTURE — when asked to remember, note, or not relitigate a decision, rationale or learning, write it as an atomic wikilinked note. RECALL — answer what we know, have already decided, or noted (including prior art we recorded) from our own notes. New external investigation is research; onboarding a whole codebase is repo-onboarding.
+description: Our project memory in the repo's Obsidian vault. CAPTURE — when asked to remember, note, or not relitigate a decision, rationale or learning, write an atomic wikilinked note. RECALL — answer what we know, have already decided, or noted (including prior art we recorded) from our own notes. New external investigation is research; onboarding a whole codebase is repo-onboarding.
 allowed-tools: Read, Grep, Glob, Bash, Write, Edit
 ---
 

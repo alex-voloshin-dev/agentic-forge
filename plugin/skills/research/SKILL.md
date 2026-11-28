@@ -1,6 +1,6 @@
 ---
 name: research
-description: Research a feature or idea before it is specified — fan out parallel tracks (prior art, domain, engineering), synthesize, and write a research-brief.md with cited sources and a recommendation. Use to research, investigate, or compare options, approaches or prior art and recommend a direction before speccing or designing. Turning a brief into a PRD is product; market or competitor research is marketing; recalling our own notes is knowledge.
+description: Research a feature or idea before it is specified — prior art, domain and engineering tracks, written up as a research brief with cited sources. Use to research, investigate, or compare options, approaches or prior art and recommend a direction before speccing or designing. Turning a brief into a PRD is product; market or competitor research is marketing; recalling our own notes is knowledge.
 allowed-tools: Read, Grep, Glob, Bash, Task, Write, WebSearch, WebFetch
 ---
 

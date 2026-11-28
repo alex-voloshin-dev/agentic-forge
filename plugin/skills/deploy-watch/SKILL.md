@@ -1,6 +1,6 @@
 ---
 name: deploy-watch
-description: Deploy and cluster health — read CI/CD pipeline state and monitoring alerts, assess a rollout or a k8s cluster (nodes, pods, events) as healthy, degraded or failing, triage the alerts, and recommend an action, recorded as a deploy-status handoff. Use to check deploy, rollout, pipeline or cluster health. Not an active incident (incident-response), cutting a release (release), or fixing code or manifests (develop).
+description: Deploy and cluster health — read CI/CD pipeline state and alerts, judge a rollout or a k8s cluster (nodes, pods, events) healthy, degraded or failing, and recommend an action. Use to check deploy, rollout, pipeline or cluster health. Not an active incident (incident-response), cutting a release (release), or fixing code or manifests (develop).
 allowed-tools: Read, Grep, Glob, Bash, Write, Edit
 ---
 

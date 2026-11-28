@@ -153,3 +153,63 @@ decision before, 0 of 12 after. The router's instruction and parser are unchange
 | Shipped listing | 10,257 chars, 17 skills | 6,910 chars, 16 skills (`LISTING_BUDGET_CHARS = 6_910`) |
 | Tier-1, old router (`--allowedTools ""` only) | 3 skills FAIL on unmeasured prompts (9c5adfa) | the same 3 FAIL the same way; every measured prompt 1.000 |
 | Tier-1, fixed router (`--tools ""`), claude-opus-4-8, n = 5 | 17/17 PASS on the old descriptions (9c5adfa), 1.000 / 1.000 each | 17/17 PASS (16 shipped + `skill-factory`), recall 1.000 and specificity 1.000 each, 0 calls without a decision |
+
+## Amendment 2026-11-28: the second pass
+
+The first pass kept one clause for the job, one for when to use it and one for the neighbours. Read again, most
+descriptions still said the same branch twice: once in the job clause and again, reworded, in the "Use to" clause
+("decide the next version" and "decide the next version number", "draft a postmortem" and "write a postmortem").
+Several also named what the body carries anyway: the role that runs the work, the handoff file, the output path.
+
+**Rules of the pass.** They are adapted from the "writing for agents" advice in the MIT-licensed
+`mattpocock/skills`, in our words:
+
+- Lead with the word that names the job ("Incident response for…", "Marketing work…", "Code review of…").
+- One trigger per distinct branch. Where two phrases rename the same branch, one goes.
+- Cut identity the body already carries: role names (`software-engineer`, `qa-engineer`, `security-engineer`),
+  handoff names, `docs/sdlc/<feature>/` and `docs/knowledge/`, "fan out parallel tracks", "independent reviewers per
+  lens", "Use for any of these".
+
+**Constraints.**
+
+- Every boundary clause stays: each "Not X (use Y)" and "X is Y" pointer that a `should_not_trigger` prompt in the
+  skill's own evals or a neighbour's depends on, and the reciprocal clauses of ADR 0029 §2 and ADR 0056.
+- Every routing-fix word recorded above stays verbatim: `INTO` and "Producing the brief itself is research" of
+  `product`, "A test or QA plan is qa-test-strategy" of `plan`, "however deep" of `security-review`, "even of a PR" and
+  "for a quick standard lint of a small diff use code-review" of `deep-review`.
+- The pre-router's profiles are built from the descriptions. So every term a leave-one-out hit depends on stays too.
+  The first draft lost five hits (recall 0.463 to 0.400, under the test's 0.45 floor). The cause was five words, and
+  each went back in: `PR` in `deep-review`'s job clause, "have already decided" of `knowledge`, "turn a design into a
+  work plan" of `plan`, "which levels to test at" of `qa-test-strategy`, and "the next version number" of `release`.
+- Only the `description:` lines change. No `: ` and no ` #` appear inside a description.
+
+**Measured, no model.** The pre-router self-check is the same prompt for prompt as on master 97f7e1c: recall 0.463
+(37/80), precision 0.974, wrong-skill 1, false-suggest 0/68. `dev/run_tier1_evals.py --runner dry` is clean. The
+listing falls from 6,910 chars (~1,727 tokens) to 5,970 (~1,492), 16 skills, and `LISTING_BUDGET_CHARS` follows it to
+`5_970`.
+
+| Skill | Before | After | What went |
+| --- | --- | --- | --- |
+| architecture | 352 | 304 | the `docs/sdlc/<feature>/` path, "approved", the second "write" |
+| code-review | 371 | 361 | "/API", "returning" (now "with") |
+| deep-review | 505 | 423 | the "(doc set, … working tree)" target list, now "docs, a design, architecture or a sizeable PR"; "independent reviewers per lens"; "with fixes" |
+| deploy-watch | 416 | 345 | "monitoring", "triage the alerts" (incident-response's verb), "recorded as a deploy-status handoff" |
+| develop | 405 | 339 | the two role names; "write the code and tests" shortened to "code and tests" |
+| incident-response | 368 | 317 | "recorded as an incident handoff"; "classify an incident" and "coordinate the response", which repeated the job clause |
+| knowledge | 401 | 377 | the `docs/knowledge/` path, "it as" |
+| marketing | 399 | 342 | "Outward-facing", "with cited evidence", "Use for any of these" |
+| plan | 357 | 335 | "dependencies" (repeats "Dependency-ordered"), "written to" |
+| product | 433 | 407 | the repeated "goals" and "write user stories", now said once in the PRD clause |
+| qa-test-strategy | 388 | 325 | "via the qa-engineer role, recorded as a test-strategy handoff" |
+| release | 373 | 298 | the "Use to" list's "tag or bump a version", "decide the next version number" and "assemble the release notes", which repeated the job clause (now "decide the next version number (bump)"); "that release's", "all" |
+| repo-onboarding | 394 | 306 | "producing an onboarding map", "project … vault", and "analyze a repo and seed the knowledge base", now said once in the job clause |
+| research | 443 | 395 | "fan out parallel tracks", "synthesize", `research-brief.md` (now "research brief"), "and a recommendation" (kept as "recommend a direction") |
+| security-review | 433 | 350 | "via the security-engineer role, recorded as a review handoff", "audit for security" (repeats "SECURITY review or audit") |
+| ux-design | 415 | 301 | the state and WCAG parentheticals (kept as "their states" and "WCAG accessibility requirements"), "references", "handed to develop", and the "Use to" list that repeated flows, screens and accessibility |
+
+**Gates still to run.** They need a model, so the maintainer runs them on the batch:
+
+- Tier-1, recall and specificity ≥ 0.9 per skill, on the live listing.
+- Tier-1b, pooled within one miss of the last measurement, 0.975 (78/80). That means at least 77/80.
+
+The pre-router self-check runs offline and is green.

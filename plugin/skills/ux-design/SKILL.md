@@ -1,6 +1,6 @@
 ---
 name: ux-design
-description: UX design for a feature — user flows, screens and their states (empty, loading, error, success), accessibility requirements (WCAG keyboard, focus, contrast, ARIA) and design-system component references, as a ux-spec handed to develop. Use to design the user experience, flows, screens, wireframe specs or accessibility. Not the technical architecture (architecture), implementing it (develop), or the PRD (product).
+description: UX design for a feature — user flows, screens and their states, WCAG accessibility requirements and design-system components, as a ux-spec. Use to design the user experience or spec wireframes. Not the technical architecture (architecture), implementing it (develop), or the PRD (product).
 allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
 ---
 
