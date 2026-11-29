@@ -7,7 +7,12 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
-Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; credited, our own wording).
+## [2026.11.22] - 2026-11-29
+
+Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; credited, our own wording): a
+spec-compliance check in review, exploration notes before a parallel develop level, pruning tests. Also a second pass
+over the skill listing (6,910 to 5,970 characters, ADR 0105 amendment), and `af.py pr-review` takes a finding with no
+location (field item 12).
 
 ### Added
 
