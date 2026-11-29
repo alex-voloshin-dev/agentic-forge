@@ -63,7 +63,7 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     naming `block` (read with `ast`), a runtime probe of `block()` / `list(include_blocked=False)` / `complete()` /
     `unblock()` the model cannot edit, and the suite green. Stub tests show two names failing while the suite stays green. **Limit:** the Tier-3 develop
     session cannot fan out (no `Task` tool, the roles not registered), so a pass is not yet evidence for the notes.
-    `eval.yml`'s live job runs scenarios by name and does not include it. Tier-0 pins the instruction
+    `eval.yml`'s live domain job now runs it too (with the owner's go). Tier-0 pins the instruction
     (`tests/test_parallel_exploration_notes.py`).
 - **Pruning tests in skill-factory's skill guide** (R4, ADR 0117), beside what it already had (recurring cost, brief
   positive instructions, one source of truth): the branch rule (what only some runs reach goes behind a pointer), a
@@ -88,7 +88,7 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
   `validation.LISTING_BUDGET_CHARS` moves down to 5,970. Only the `description:` lines changed. Tier-1 and Tier-1b
   are still to run on the batch.
 
-- **The four largest skill bodies are 2,491 characters shorter** (R4, ADR 0117), redundancy only: no rule, guard or
+- **Three of the four largest skill bodies are 2,005 characters shorter** (R4, ADR 0117), redundancy only: no rule, guard or
   description changed, and each rule now sits in one place.
   - **develop** 13,887 to 12,592 (after R2/R3; −1,295): the external lens's exit codes and the integration procedure
     point at their patterns, the systemic-defect hint stays in engineering-standards, and the step and DoD copies of
@@ -97,9 +97,9 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     2's copy of "Conflicts" (now a pointer that keeps "an autonomous-mode start is the ask"), and the observed
     `gh pr merge` failure (now a pointer to ADR 0065). The fix-order and
     failed-push sentences stay in both modes, because a test pins them there as a contract.
-  - **architecture** 10,500 to 10,014 (−486): a double read-back mention, a closing sentence that restated step 5's
-    traceability and alternatives checks (which the loop's `--gate-green` already reads), an Output that restated
-    the DoD, and a DoD bullet that restated the first.
+  - **architecture**: its pruning (−486) was withdrawn before release. Tier-3 `product-inception` failed twice on
+    the architecture phase, with the external codex lens alone holding `changes` in the later rounds. The failing
+    phase is kept free of any change from this batch until that is understood (ADR 0117).
   - **product** 10,348 to 10,039 (−309): the intro's copy of step 4's ask-or-assume rule and a double read-back
     mention. Its closing "don't hand off a PRD with untestable acceptance criteria" and the DoD bullet on the
     skeptic pass are now one DoD bullet, "Every acceptance criterion is testable and every success metric
