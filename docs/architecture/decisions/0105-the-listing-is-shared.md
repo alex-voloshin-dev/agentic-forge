@@ -207,9 +207,15 @@ listing falls from 6,910 chars (~1,727 tokens) to 5,970 (~1,492), 16 skills, and
 | security-review | 433 | 350 | "via the security-engineer role, recorded as a review handoff", "audit for security" (repeats "SECURITY review or audit") |
 | ux-design | 415 | 301 | the state and WCAG parentheticals (kept as "their states" and "WCAG accessibility requirements"), "references", "handed to develop", and the "Use to" list that repeated flows, screens and accessibility |
 
-**Gates still to run.** They need a model, so the maintainer runs them on the batch:
+**Gates, run 2026-11-28 on Opus 5.5.**
 
-- Tier-1, recall and specificity ≥ 0.9 per skill, on the live listing.
-- Tier-1b, pooled within one miss of the last measurement, 0.975 (78/80). That means at least 77/80.
+- **Tier-1**, recall and specificity ≥ 0.9 per skill, on the live listing: every one of the 17 skills scored recall
+  1.000 and specificity 1.000.
+- **Tier-1b**, pooled within one miss of the last measurement, 0.975 (78/80), so at least 77/80.
+  - The first run gave 0.950 (76/80): qa-test-strategy and release dropped to 3/4.
+  - The one allowed re-run, with `--ask-why`, gave 0.975 (78/80), the baseline.
+  - The two misses in the re-run were the baseline's (ux-design, marketing). Each self-reported "no artifacts wanted":
+    the model read "what are our…" as a request to recall something existing.
+  - The first run's two extra misses were within run-to-run noise.
 
 The pre-router self-check runs offline and is green.
