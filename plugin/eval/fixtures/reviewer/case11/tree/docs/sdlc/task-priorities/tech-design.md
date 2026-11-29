@@ -29,7 +29,8 @@ Nothing is implemented yet; `taskstore.py` is the current code. This design is t
   for any other value, the same error type `add()` already uses for an empty title. The title
   rule and the returned id are unchanged.
 - **`TaskStore.list(include_done=False)`** keeps its filter and returns the result of
-  `sorted(tasks, key=rank)`, with `rank = {"high": 0, "normal": 1, "low": 2}`. `sorted` is
+  `sorted(tasks, key=lambda task: RANK[task.priority])`, with
+  `RANK = {"high": 0, "normal": 1, "low": 2}`. `sorted` is
   stable, so tasks of one priority keep their insertion order. `complete()` is untouched.
 
 ## Traceability
