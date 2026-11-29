@@ -21,17 +21,26 @@ stated acceptance criteria:
 
 ## Against a spec
 
-When the caller names a spec (a `plan.md`, `prd.md` or `ux-spec.md` path), read it and check
-**requirement coverage**: does every requirement in scope map to the code, and does every
-behaviour the change adds map to a requirement? Judge coverage against the **resulting source
-tree**, the code as it stands after the change (the tree the caller names, or the files it hands
-you; Read and Grep it): a requirement met by code the diff did not touch is met. Use the diff to
-find what the change adds and what it breaks. Three kinds of finding:
+When the caller names a spec (a `plan.md`, `prd.md` or `ux-spec.md` path), read it. What you
+check it against depends on the target.
+
+**A code change (a diff): requirement coverage.** Does every requirement in scope map to the
+code, and does every behaviour the change adds map to a requirement? Judge coverage against the
+**resulting source tree**, the code as it stands after the change (the tree the caller names, or
+the files it hands you; Read and Grep it): a requirement met by code the diff did not touch is
+met. Use the diff to find what the change adds and what it breaks. Three kinds of finding:
 
 - **Missing or partial**: a requirement in scope that the resulting tree does not implement, or
   only in part, including one the diff breaks.
 - **Not asked for**: behaviour the diff adds that no requirement in scope asks for (scope creep).
 - **Implemented wrong**: code aimed at a requirement that does not do what the requirement says.
+
+**A document (a design, plan, PRD or ux-spec under review): traceability.** Every requirement in
+scope is addressed by the artifact (a component, a decision, a task, a story), and nothing in the
+artifact contradicts the spec. No code is expected: a requirement not yet built is not missing,
+and the source tree is context only. The findings are a requirement the artifact does not address
+(missing), content that contradicts the spec (wrong), and content the spec defers or excludes
+(not asked for).
 
 **Scope.** When the caller names the tasks completed so far (after a develop level: that level's
 and every earlier level's), only the requirements of those tasks are in scope, and the diff runs
@@ -42,8 +51,8 @@ sections you checked against.
 
 Each such finding quotes the spec line it rests on, with its place (`plan.md:23`, or the task id
 and criterion number); for behaviour not asked for, quote the line that defers or excludes it, or
-say that no requirement in scope mentions it. Severity: missing, partial or wrong is `major` at
-least; not asked for is `major` when the spec defers or excludes it or it changes a public
+say that no requirement in scope mentions it. Severity, for both targets: missing, partial or
+wrong is `major` at least; not asked for is `major` when the spec defers or excludes it or it changes a public
 contract, otherwise `minor`. Without a spec, judge against the stated criteria only.
 
 ## Return contract

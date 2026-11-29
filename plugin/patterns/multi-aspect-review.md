@@ -25,8 +25,9 @@ every earlier one's), over a diff from the run's starting base; at the last leve
 the source tree as it stands after the change (the integrated base; for a pull request, a worktree
 of the reviewed head), since coverage is judged against that tree and the diff shows only what
 changed. The reviewer then also reports requirements missing or partial, behaviour not asked
-for, and requirements implemented wrong, each quoting its spec line; the questions and the
-scope rule live in [reviewer.md](../agents/reviewer.md#against-a-spec). It is not a separate aspect
+for, and requirements implemented wrong, each quoting its spec line; the questions, the scope rule
+and the document-review variant (traceability, no code expected) live in
+[reviewer.md](../agents/reviewer.md#against-a-spec). It is not a separate aspect
 until Tier-2 shows the folded check missing what a dedicated lens would catch (ADR 0117).
 
 Add an aspect only when the change warrants it (assess per case — e.g. a DB migration adds a

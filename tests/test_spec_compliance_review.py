@@ -47,6 +47,12 @@ def test_the_reviewer_role_states_the_three_checks_the_scope_and_the_quote() -> 
     assert "a requirement met by code the diff did not touch is met" in spec
     assert "Use the diff to find what the change adds and what it breaks" in spec
     assert "a requirement in scope the diff does not implement" not in spec
+    # ...but only for a code change: a document review checks traceability and expects no code
+    assert "**A code change (a diff): requirement coverage.**" in spec
+    assert "**A document (a design, plan, PRD or ux-spec under review): traceability.**" in spec
+    assert "No code is expected: a requirement not yet built is not missing" in spec
+    assert spec.index("**A code change (a diff)") < spec.index("**resulting source tree**")
+    assert spec.index("**resulting source tree**") < spec.index("**A document (a design")
 
 
 def test_code_review_finds_the_spec_and_passes_its_path_to_the_reviewer() -> None:
@@ -136,6 +142,23 @@ def test_the_follow_up_case_has_a_requirement_met_only_by_untouched_code() -> No
     # ...and nowhere in what the diff adds
     assert not any("priority: str" in ln or "not in PRIORITIES" in ln for ln in added)
     assert any("sorted(tasks, key=lambda t: _RANK[t.priority])" in ln for ln in added)  # T2
+
+
+def test_the_design_case_has_a_spec_and_a_design_but_no_implementation() -> None:
+    cases = {c["id"]: c for c in load_evals(_PLUGIN / "agents" / "evals" / "reviewer.evals.json")
+             ["evals"]}
+    case = cases[11]
+    dests = [fixture_dest(rel) for rel in case["files"]]
+    assert "docs/sdlc/task-priorities/tech-design.md" in dests
+    assert "docs/sdlc/task-priorities/prd.md" in dests
+    assert not any(d.endswith(".diff") for d in dests)  # a document review, not a code change
+    assert "The spec is docs/sdlc/task-priorities/prd.md" in case["prompt"]
+    source = (_PLUGIN / "eval" / "fixtures" / "reviewer" / "case11" / "tree" / "taskstore.py")
+    code = "\n".join(
+        ln for ln in source.read_text(encoding="utf-8").splitlines()
+        if not ln.lstrip().startswith(("#", '"', "The current"))
+    )
+    assert "priority" not in code  # nothing of the PRD is implemented
 
 
 def test_the_new_field_is_added_last_so_positional_construction_still_works() -> None:

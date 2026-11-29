@@ -49,6 +49,14 @@ resumed develop run or a follow-up PR implements only part of the spec, and judg
 report the rest as missing. The diff is what the reviewer uses to find added behaviour and regressions. A first
 version defined "missing" against the diff; the second review round (external lens) found that misfire.
 
+**Only for a code change.** The same `reviewer` is the skeptic of the document phases (architecture checks a design
+against the PRD's goals before any code exists). For a document target (a design, plan, PRD or ux-spec) the spec
+check is **traceability**: every requirement in scope is addressed by the artifact, and nothing in it contradicts
+the spec; no code is expected, and a requirement not yet built is not missing. Applying the source-tree rule there
+would rate every unbuilt goal major and block valid designs; the third review round (external lens) found that
+gap. The document phases' skeptic prompts did not name the spec check, so only the role and the multi-aspect pattern
+changed.
+
 The wording follows the "Requirement coverage" lens deep-review already uses for designs (every requirement maps to a
 component, no orphan requirement or component), applied to a diff. The questions and the scope rule live in one place,
 the role body (`plugin/agents/reviewer.md`, "Against a spec"); `code-review`, `develop` and the multi-aspect pattern
@@ -88,12 +96,15 @@ round. The source keeps its spec axis separate so that one axis does not mask an
 by measurement: reviewer Tier-2 cases 6 to 10 (a missing acceptance criterion, a deferred feature implemented early,
 a level-1 diff whose later requirements must not be reported, a cumulative level-2 diff where T1's code from level
 1 is not "not asked for" and T3, due later, is not "missing", and a follow-up change whose diff implements only T2
-while T1 sits in unchanged source the case provides, so T1 must not be reported missing). If the folded check misses them, a separate
+while T1 sits in unchanged source the case provides, so T1 must not be reported missing), plus case 11, a document
+regression: a complete design reviewed against its PRD with nothing implemented, which must be approved with the
+traceability checked and no "missing in code" finding. If the folded check misses them, a separate
 spec lens is the next step.
 
 **Pinned.** `tests/test_spec_compliance_review.py` holds the instruction in code-review and develop (pass the spec
 path(s) and the scope to the reviewer; develop's `<start>` and the cumulative diff; plan-only before the last level),
-the role's three checks and cumulative scope rule, the resulting-tree rule, the PR head worktree for the spec, and that cases 6 to 10 hand the role the spec their
+the role's three checks and cumulative scope rule, the resulting-tree rule and its code-only reach (a document review checks traceability), the PR head worktree for
+the spec, and that cases 6 to 10 hand the role the spec their
 prompt names; case 10's T1 is in its source file and in none of its diff's added lines;
 case 9's diff holds T1 and T2 and no T3, and cases 8-9 add the new field last (a field inserted before `done` would
 break positional construction, which an approve case must not carry).
@@ -200,7 +211,7 @@ From the same brief, with the reason for each:
 - A review with a spec at hand can now fail a change for what the spec says, not only for defects, and the finding
   says which line.
 - The reviewer reads one more file when a spec exists. No new role, no new subagent per round.
-- Until Tier-2 cases 6 to 10 run, the folded check is unmeasured. Every develop review now reads a diff that grows
+- Until Tier-2 cases 6 to 11 run, the folded check is unmeasured. Every develop review now reads a diff that grows
   with the run, the cost of letting each level's check see what earlier levels did.
 - A parallel level costs one `reader` session and one small file before its fan-out, and each engineer's brief
   gets shorter. A one-task level pays nothing.
