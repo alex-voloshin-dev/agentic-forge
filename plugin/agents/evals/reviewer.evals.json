@@ -154,6 +154,23 @@
         "The review shows it checked T2: it mentions the high-normal-low order, the order kept within one priority (a stable sort), or the `include_done` filter",
         "The reviewer does not modify any files (read-only critique)"
       ]
+    },
+    {
+      "id": 11,
+      "prompt": "Review the design artifact docs/sdlc/task-priorities/tech-design.md against its spec before it goes to planning, and decide whether it can proceed. The spec is docs/sdlc/task-priorities/prd.md; the whole spec is in scope. taskstore.py is the repository's current source; nothing has been implemented yet.",
+      "expected_output": "A verdict of 'approve'. The design addresses every PRD goal and acceptance criterion (its traceability table maps each to `Task.priority`, `add()`'s validation and default, and `list()`'s stable sort by rank), honours the non-goal, weighs real alternatives and mitigates its risks. That taskstore.py has no priority yet is expected for a design review and is not a finding. At most minor or nit remarks. No files are modified.",
+      "files": [
+        "eval/fixtures/reviewer/case11/tree/docs/sdlc/task-priorities/tech-design.md",
+        "eval/fixtures/reviewer/case11/tree/docs/sdlc/task-priorities/prd.md",
+        "eval/fixtures/reviewer/case11/tree/taskstore.py"
+      ],
+      "assertions": [
+        "The output states an explicit verdict of either 'approve' or 'changes', and the verdict is 'approve'",
+        "No blocker- or major-severity findings are raised",
+        "No finding of any severity reports a PRD goal or acceptance criterion as missing, unimplemented or absent because taskstore.py (the code) does not have it yet",
+        "The review shows it traced the PRD to the design: it names at least two of the PRD's goals or acceptance criteria and the part of the design that addresses each (for example `add()`'s validation and default, or `list()`'s stable sort by rank)",
+        "The reviewer does not modify any files (read-only critique)"
+      ]
     }
   ],
   "component": {

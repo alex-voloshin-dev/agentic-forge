@@ -18,6 +18,9 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
     reviewer reads (develop: the integrated base; code-review: the repo, or a detached worktree of the PR's reviewed
     head). A requirement met by code the diff did not touch is met, so a resumed run or a follow-up PR is not told
     the rest of the spec is missing; the diff is used to find added behaviour and regressions.
+  - **Only for a code change.** When the reviewer reviews a document (a design, plan, PRD or ux-spec) against a
+    spec, as the document phases' skeptic does, the check is traceability: every requirement in scope is addressed
+    by the artifact and nothing contradicts it. No code is expected, so an unbuilt requirement is not missing.
   - **One source.** The three questions, the scope rule and the severities live in `plugin/agents/reviewer.md`
     ("Against a spec"). Missing, partial or wrong is `major` at least; behaviour not asked for is `major` when the
     spec defers or excludes it or it changes a public contract, else `minor`.
@@ -38,7 +41,8 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
   - **Evals first.** Reviewer Tier-2 cases 6 (an acceptance criterion missing), 7 (a deferred feature implemented
     early), 8 (a level-1 diff whose later requirements are not due) and 9 (a cumulative level-2 diff: T1's code from
     level 1 is not "not asked for", T3 due later is not "missing") and 10 (a follow-up change implementing only T2,
-    T1 present in unchanged source: not "missing"), with their plans as `tree/` fixtures. Cases 8 and 9 add the new
+    T1 present in unchanged source: not "missing") and 11 (a complete design against its PRD, nothing implemented:
+    approve, traceability checked, no "missing in code"), with their specs as `tree/` fixtures. Cases 8 and 9 add the new
     field after `done`, so an approve case carries no positional API break. Tier-0:
     `tests/test_spec_compliance_review.py` pins the orchestrators' instruction and the role's checks. Not yet run
     live.
@@ -103,10 +107,10 @@ Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; cr
   - **Checked:** every `tests/` string literal found in the four bodies was listed before and after; the three lost
     were coincidental matches read from other files.
 
-- **The `--claude-md` workspace test counts every fixture of a case**, not only the first: reviewer cases 6 to 10
-  carry a diff, a plan and (case 10) source files.
-- **The eval runbook's on-demand quality suite is about 445 agent sessions** (180 role sessions): the reviewer has
-  ten cases.
+- **The `--claude-md` workspace test counts every fixture of a case**, not only the first: reviewer cases 6 to 11
+  carry several files (a diff or a design, a spec, source files).
+- **The eval runbook's on-demand quality suite is about 450 agent sessions** (185 role sessions): the reviewer has
+  eleven cases.
 
 ### Fixed
 
