@@ -30,7 +30,7 @@ This file is the project constitution. Every contributor (human or agent) MUST f
    *not* save listing budget — it only hides a skill from the user's `/` menu while keeping
    it model-invocable with its description still in the listing; `disable-model-invocation:
    true` is what drops a skill from the listing (manual `/name` only).
-   The shipped on-listing set today is 6,910 chars, ~1,730 tokens (16 skills, ADR 0105). Every
+   The shipped on-listing set today is 5,970 chars, ~1,490 tokens (16 skills, ADR 0105 and its 2026-11-28 amendment). Every
    char of it is taken from the same budget as the user's other plugins, so **adding an on-listing
    skill (or growing a description) requires a budget review** —
    enforced by Tier-0 since ADR 0095, as a *ratchet*: `validation.LISTING_BUDGET_CHARS` is today's
@@ -41,7 +41,7 @@ This file is the project constitution. Every contributor (human or agent) MUST f
    secrets**: without it the model-backed step is skipped and the run goes green having measured
    nothing. It did exactly that for months (ADR 0082), so the weekly job now fails when the token
    is missing, and every job says on its summary which tiers it measured. Tier-2/Tier-3 are **not**
-   weekly — ~420 agent sessions do not fit a 6-hour job; run them on demand (`workflow_dispatch`,
+   weekly — ~450 agent sessions do not fit a 6-hour job; run them on demand (`workflow_dispatch`,
    or the `eval` label on a PR) before a release or after touching a role (ADR 0083).
 
 3. **Eval-driven, contract-first** (ADR 0008)**.** No component is built before its contract and its

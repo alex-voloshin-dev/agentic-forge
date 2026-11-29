@@ -5,7 +5,7 @@ Status: **Implemented** — the `Scenario` refactor and all five scenarios (`spi
 stubbed phases, dry-runnable, and wired into `eval.yml`; the recorded live `--runner claude` run is
 on-demand. ([ADR 0030](decisions/0030-domain-e2e-scenarios.md); design hardened by a deep
 multi-reviewer review.) This doc remains the contract for the scenarios. A sixth, `parallel-names`
-(ADR 0117), checks `develop` alone; `eval.yml`'s live job does not run it yet.
+(ADR 0117), checks `develop` alone; `eval.yml`'s live domain job runs it with the others.
 
 ## Goal
 

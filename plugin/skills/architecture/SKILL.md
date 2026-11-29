@@ -75,11 +75,13 @@ task breakdown (`plan`), or implementation (`develop`).
    feature folder or ADR directory that already exists. **Give the role ABSOLUTE paths** —
    `documents.design.abs` and `<adr.abs_dir>/<id>-<title>.md` — never relative ones: a relative
    path resolves against the session's directory, the checkout, not the worktree.
-5. **Validate the handoff.** **Read the file back** — `documents.design.commands.handoff_load.shell`, the printed form of `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" handoff-load --path <path> --type tech-design` — and
+5. **Validate the handoff.** Confirm `tech-design.md` validates against its schema
+   (the read-back below), every PRD goal traces to a
+   component or an explicit decision, and each ADR records a genuinely rejected alternative.
+   Then **read the file back** — `documents.design.commands.handoff_load.shell`, the printed form of `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" handoff-load --path <path> --type tech-design` — and
    fix whatever it reports: this reads the file, so it sees the YAML you typed, and a single
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
-   next phase cannot read (ADR 0096). Then confirm every PRD goal traces to a component or an
-   explicit decision, and each ADR records a genuinely rejected alternative.
+   next phase cannot read (ADR 0096).
 6. **Skeptic pass (bounded).** Before handing off, fork a fresh `reviewer` (via `Task`) to attack
    the design adversarially — each ADR alternative **genuinely weighed** (not a strawman), every PRD
    goal **traced** to a component or decision, every risk carrying a **mitigation**, and the
@@ -96,13 +98,16 @@ task breakdown (`plan`), or implementation (`develop`).
    [adversarial-review.md](../../patterns/adversarial-review.md), bounded by
    [review-loop.md](../../patterns/review-loop.md)) — `revise` (loop back and fix worst-first),
    `escalate` (still `changes` at N = 3 → **commit nothing; mark the feature PR a draft** (the merge gate already refuses a draft), set the artifact's `review_decision` to `escalate` (never touch its `status`, the repo's lifecycle field), surface the unresolved gaps and stop; that field is what makes "don't hand off" enforceable — the file is already on disk), or
-   `proceed` (**commit this phase's artifact and push — opening or updating the feature PR per [doc-delivery](../../patterns/doc-delivery.md)**; `approve` **and** the design validates → the design is done).
+   `proceed` (**commit this phase's artifact and push — opening or updating the feature PR per [doc-delivery](../../patterns/doc-delivery.md)**; `approve` **and** the design validates → the design is done). Don't hand off a design
+   whose goals don't trace or whose ADRs weigh strawmen.
 
 ## Output
 
-**A validated `tech-design.md` + one decision record per decision**, where the Definition of done
-puts them (see [patterns/handoff.md](../../patterns/handoff.md)), that survived the bounded skeptic
-loop to `proceed` — what `plan` and `develop` read.
+**A full architecture run produces the finished design: a validated `tech-design.md` + one
+decision record per decision** — the design in the feature's folder (`docs/sdlc/<feature-slug>/`
+unless the repository keeps its own), the records continuing the repository's ADR series when it
+has one (see [patterns/handoff.md](../../patterns/handoff.md)) that survived the bounded skeptic loop to
+`proceed` — what `plan` and `develop` read.
 
 ## Definition of done
 
@@ -114,4 +119,6 @@ loop to `proceed` — what `plan` and `develop` read.
 - Each significant decision is an ADR weighing real alternatives with consequences.
 - The design and its ADRs sit in the repository's own feature folder and ADR series when it has
   them (`artifact-home`), numbered on from the series' highest id — never a second home beside them.
+- A bounded skeptic pass (plus the external-reviewer lens when enabled) checked goal traceability,
+  strawman alternatives, and risk mitigations.
 - Only design documents are written — no application code.

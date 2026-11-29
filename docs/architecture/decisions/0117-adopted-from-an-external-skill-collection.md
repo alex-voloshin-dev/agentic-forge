@@ -147,8 +147,8 @@ and two names failing both the name and the runtime checkpoint while the suite s
 so it writes both tasks in one context and cannot produce the collision. Until the harness can fan out, a pass is the
 outcome check the measurement needs, not evidence that the notes work. The brief's measurement (collisions reaching
 the integrated review, and tokens and time per level, with and without notes) needs that fan-out. A Tier-0 test pins
-the instruction meanwhile (`tests/test_parallel_exploration_notes.py`). `eval.yml` runs its live Tier-3 scenarios by
-name and does not include this one; changing the workflow is the maintainer's call.
+the instruction meanwhile (`tests/test_parallel_exploration_notes.py`). `eval.yml`'s live domain job now runs it
+too, with the owner's go (2026-11-29).
 
 ### 3. R4: pruning tests for skill bodies, and a first pass
 
@@ -174,7 +174,7 @@ pins the guide.
 | --- | ---: | ---: | ---: | --- |
 | develop (after R2 and R3) | 13,887 | 12,592 | 1,295 | the external lens's exit-code semantics (the multi-aspect pattern holds them; develop keeps its own duty to record a failed lens), the integration procedure (worktree-parallel step 4), the systemic-defect hint (engineering-standards), a step-4 sentence and a DoD bullet restating step 5's `proceed`/`escalate`, the Output's restatement of the DoD |
 | pr-watch | 12,247 | 11,846 | 401 | the intro's restated invariants and its motivating count (in the roadmap), autonomous step 2's copy of "Conflicts" (with "an autonomous-mode start is the ask", so the condition is the one it had), the observed `gh pr merge` failure (ADR 0065's evidence; rule and reason kept) |
-| architecture | 10,500 | 10,014 | 486 | step 5's double mention of the read-back, step 6's closing sentence (it restated step 5's checks, which `--gate-green` already reads), the Output's copy of the DoD's placement rule, a DoD bullet restating the first and step 6 |
+| architecture | 10,500 | 10,500 | 0 | withdrawn before release (see "Measured" below): Tier-3 `product-inception` failed twice on the architecture phase, so the failing phase carries no change from this batch |
 | product | 10,348 | 10,039 | 309 | the intro's copy of step 4's ask-or-assume rule, step 5's double read-back and traceability line (DoD and step 6 hold it); step 6's "don't hand off a PRD with untestable acceptance criteria" and the DoD bullet on the skeptic pass became one DoD bullet, "Every acceptance criterion is testable and every success metric measurable", since product's `--gate-green` is only "prd.md validates" and the rule must stay binding |
 
 Characters are Python `len` of the whole `SKILL.md`. No description changed. Review of the first pass found it had
@@ -215,5 +215,30 @@ From the same brief, with the reason for each:
   with the run, the cost of letting each level's check see what earlier levels did.
 - A parallel level costs one `reader` session and one small file before its fan-out, and each engineer's brief
   gets shorter. A one-task level pays nothing.
-- The four largest bodies are 2,491 characters shorter, loaded on every run of those skills. skill-factory
+- Three of the four largest bodies (develop, pr-watch, product) are 2,005 characters shorter, loaded on every run of
+  those skills; architecture's pruning was withdrawn (see "Measured"). skill-factory
   now asks the same of every new body.
+
+## Measured (2026-11-28/29, before release 2026.11.22)
+
+All runs used Opus 5.5 (`claude-opus-5-5`). Where a judge was involved it was the same model.
+
+| Gate | Result |
+| --- | --- |
+| reviewer Tier-2, cases 1-11, n = 5 | PASS 0.984 ± 0.000. Every new spec case (6-11) passes. The one consistent miss is an old case-1 assertion ("a concrete fix that adds validation"), which already failed 3/5 at Opus before this change. |
+| pr-watch Tier-2, n = 5 | PASS 0.971 ± 0.039 |
+| skill-factory Tier-2, n = 5 | PASS 0.871 ± 0.032 first. The new "each step says what finishes it" assertion failed 5/5, so the build step itself now asks for a completion criterion per Process step. The re-run passed at 0.900 ± 0.039, with that assertion at 2/5. |
+| Tier-1 (listing pass, ADR 0105 amendment) | All 17 skills: recall 1.000, specificity 1.000 |
+| Tier-1b, 80 prompts over 16 skills | 0.950 (76/80) first, then 0.975 (78/80) on the one allowed re-run. The baseline is 0.975. The re-run's two misses are the baseline's: ux-design and marketing, where the model read the question as "what do we already have", not as a request to create. |
+| Tier-3 `spine` | PASS |
+| Tier-3 `parallel-names` (new) | PASS: one `blocked` field, the probe agreed, suite green. A Tier-3 develop session cannot fan out, so this is the outcome check, not yet evidence for R3. |
+| Tier-3 `product-inception` | FAIL twice, at the architecture phase: the design ended `review_decision: escalate`. In the second run's rounds 2 and 3 the internal reviewer approved, and only the external codex lens held `changes`, with new edge-case majors each round (lone-surrogate titles, deeply nested JSON). Run 1 showed the same pattern from round 2. |
+
+**What the product-inception failures led to.** No change in this batch touches the codex lens. Architecture's
+SKILL.md, though, was one of the four bodies R4 pruned. To keep the failing phase free of any change from this batch,
+architecture's pruning was withdrawn before release; its new description (ADR 0105 amendment) stays. The external
+lens holding a design loop alone is now an open item, no longer a watch item: it needs a severity rubric and
+prior-round context for document reviews (`external_review.py`), measured on this scenario. No master baseline was
+re-run for this batch: the owner asked to keep test runs down. 2026.11.20 passed `product-inception` once, on an
+earlier codex.
+
