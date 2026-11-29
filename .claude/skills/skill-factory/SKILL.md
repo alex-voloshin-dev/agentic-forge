@@ -61,7 +61,9 @@ component to the standard **at its canonical location**:
 | Skill-specific script | `plugin/skills/<skill>/scripts/`, referenced via `${CLAUDE_SKILL_DIR}` |
 
 Keep skill bodies under 500 lines and push detail into `references/`; run the
-[pruning tests](references/skill.md#pruning-tests) on the body before the gate.
+[pruning tests](references/skill.md#pruning-tests) on the body before the gate. Write every Process
+step so it ends with what finishes it: the file it writes, the check that passes, or the condition
+that is met (e.g. "… until `validate.py` reports no issues").
 
 **D. Gate.** Run the eval pyramid (see [references/eval-loop.md](references/eval-loop.md)):
 Tier 0 (`python dev/validate.py` + `pytest` + `ruff` + `mypy`), then for skills the
