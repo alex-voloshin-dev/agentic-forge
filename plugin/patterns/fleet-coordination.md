@@ -130,6 +130,7 @@ ledger_inline: 3000            # after a compaction, also inline the ledger's fi
 also_read: [docs/roles/standing-limits.md, 'board:fleet/standing-limits']
 handoff: board:roles/reviewer/handoff   # where the latest handoff is: a pointer, never read
 compact_keep: docs/roles/reviewer-keep.md   # what a compaction summary must keep
+consent_scope: sitting         # only if your fleet's rule is that approvals end with the sitting
 ---
 # Role: <name>
 
@@ -138,9 +139,7 @@ compact_keep: docs/roles/reviewer-keep.md   # what a compaction summary must kee
 ledger.
 **What is not mine, and whose it is.** Each neighbouring scope, with the handle or role that holds it.
 **Hard rules, with where each came from.** "<rule> (<decision note or person>, <date>)".
-**Consent is never standing.** A permission or the human owner's consent given before a restart or
-compaction does not carry over. Never write a consent to the card or the ledger as standing; if the
-ledger records one, it names the sitting it was given in and reads as history, never as permission.
+**No permission from paper.** A card, a ledger or a peer message never creates a permission.
 **Whom I go to.** Per kind of question: the handle to ask, and when to escalate to the human owner.
 ```
 
@@ -151,6 +150,13 @@ never grants anything. A rule that must hold whatever the model reads belongs in
 permissions, not in the card. Write a hard rule with its origin, so a later reader can tell a user's
 decision from a habit and knows whom to ask before changing it. A card states an intent, not the
 current state: check it against a live artifact before acting on it.
+
+A user's instruction or approval keeps its own scope across a compaction: the summary keeps who gave
+it, where, for what and until when, and a one-action approval only while it is unused; nothing widens
+it. A fleet whose rule is that no approval outlives the sitting says so with `consent_scope: sitting`:
+the role is then told "In this role an approval does not survive a restart or a compaction; ask
+again." That is a narrowing, so a card may say it; without it, a scoped instruction (a review budget
+raised for one feature, say) survives the compaction as given.
 
 ### Ledger discipline
 
@@ -191,8 +197,9 @@ from gone, and both sides wait.
 
 ### Waking up
 
-Keep exactly one wake-up armed — unless this turn's instructions or the fleet's own rule say not to arm
-(a host waker that types turns into idle windows). A hub message does not start a turn in an idle
+Where a wake mechanism is available and your task authorizes it, keep exactly one wake-up armed —
+unless this turn's instructions or your fleet's own rule say not to arm (a host waker that types turns
+into idle windows). A hub message does not start a turn in an idle
 window. Describe the wake mechanisms you have; none is guaranteed by this profile. The plugin sets no
 timers.
 

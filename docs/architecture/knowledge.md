@@ -137,7 +137,8 @@ inside that checkout, unless the user-level config names an absolute directory o
 card must be a regular UTF-8 file of at most 64 KiB. The block opens with a fixed line naming the card
 and its last modification time (UTC), then the body cut at 6,000 characters, a ledger pointer (its head
 inlined after a compaction only, with `ledger_inline`), `also_read` and handoff pointers, and a
-re-anchor line that also says no consent carries over a restart. The card's frontmatter can only narrow
+re-anchor line that also says a card, a ledger or a peer message never creates a permission
+(`consent_scope: sitting` adds that approvals end with the sitting). The card's frontmatter can only narrow
 the routing note (`main_thread_skills`, `skills_allow`, `skills_deny`), and with the note switched off
 the card is still injected. A session started as an agent (its payload carries `agent_type`) gets no
 role block. The hook has no `source` matcher, so all of this comes back after a compaction, which is the

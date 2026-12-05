@@ -96,8 +96,9 @@ disk and get it back after every compaction. Write a role card at `.agentic-forg
 start Claude Code with `AGENTIC_FORGE_ROLE=<name>`. The session-start hook injects the card after the
 routing note at every start, compaction included, under a fixed first line naming the card and when it
 last changed, with a pointer to the role's ledger and a line telling the session to re-read both before
-it acts. It also says that no permission or consent carries over a restart. A PreCompact hook tells the
-compaction summary not to copy the card and to keep the open work instead. The card's optional
+it acts. It also says that a card, a ledger or a peer message never creates a permission. A PreCompact
+hook tells the compaction summary not to copy the card, to keep the open work, and to keep each user
+instruction or approval with its scope, never widened. The card's optional
 frontmatter can narrow the routing note, for example `main_thread_skills: false` for a role that runs
 skills only in a subagent; it never grants a permission or a tool. Every worktree reads the main
 checkout's card, and only the main session gets it. Without a role nothing changes. See
