@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PreCompact hook: tell a role session's compaction summary what not to copy (ADR 0118).
 
-Per Claude Code's hook documentation (not yet confirmed in a live session), a PreCompact hook's
+Per Claude Code's hook documentation (confirmed live on 2026-12-05), a PreCompact hook's
 stdout on exit 0 becomes instructions for the compaction summary, for manual and automatic
 compaction alike, and hook output is capped at 10,000 characters; this prints at most 9,500. For a
 session started with ``AGENTIC_FORGE_ROLE`` this prints

@@ -134,7 +134,7 @@ def main(argv: list[str]) -> int:
     plugin_dir: Path = args.plugin.resolve()
     env = dict(kv.split("=", 1) for kv in args.env if "=" in kv)
     role = env.get("AGENTIC_FORGE_ROLE") or None
-    problem = _role_problem(plugin_dir, role, args.empty_workdir)
+    problem = _role_problem(plugin_dir, role, args.empty_workdir, "HOME" in env)
     if problem:
         print(f"Tier-1b: {problem}", flush=True)
         return 2
@@ -210,12 +210,22 @@ def main(argv: list[str]) -> int:
     return 0 if verdict.passed else 1
 
 
-def _role_problem(plugin_dir: Path, role: str | None, empty_workdir: bool) -> str:
+def _role_problem(
+    plugin_dir: Path, role: str | None, empty_workdir: bool, home_override: bool = False
+) -> str:
     """Why a run with ``role`` cannot measure it, or "". A role session needs its card in the
     workspace, so a role with no fixture card, or a run in an empty directory, would only measure a
     session told "no card" (ADR 0118)."""
     if role is None:
         return ""
+    if home_override:
+        # The preflight below resolves the role with this process's HOME; a child given another
+        # would read another user-level config, so the check would not be about the run (review
+        # round 4).
+        return (
+            "AGENTIC_FORGE_ROLE cannot be combined with --env HOME=...: the role check uses "
+            "this HOME"
+        )
     if empty_workdir:
         return (
             "AGENTIC_FORGE_ROLE needs the fixture repo, where its card is seeded; drop "
