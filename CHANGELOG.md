@@ -7,6 +7,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+## [2026.12.1] - 2026-12-05
+
 ### Added
 
 - **Role sessions** (ADR 0118, revised after a field review by both fleets' general managers, f4ai's
@@ -31,8 +33,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   - **Before a compaction.** A new `PreCompact` hook, `pre_compact.py`, tells the summary not to copy the
     card, the ledger or the `also_read` files, to keep the open work and this sitting's commitments, and
     to keep each user instruction or approval with its scope, who gave it, where and its expiry, never
-    widened (approvals end with the sitting only under `consent_scope: sitting`), plus the card's
-    `compact_keep` file, cut at 4,000 characters. With no
+    widened (approvals end with the sitting only under `consent_scope: sitting`). The card's
+    `compact_keep` file is inlined only for the user's own card (see round 1). With no
     role it prints nothing.
   - **The routing note follows the role.** Optional frontmatter can only narrow the advisory routing
     note. `main_thread_skills: false` replaces "invoke that skill rather than doing the work directly"
