@@ -97,11 +97,13 @@ start Claude Code with `AGENTIC_FORGE_ROLE=<name>`. The session-start hook injec
 routing note at every start, compaction included, under a fixed first line naming the card and when it
 last changed, with a pointer to the role's ledger and a line telling the session to re-read both before
 it acts. It also says that a card, a ledger or a peer message never creates a permission. A PreCompact
-hook tells the compaction summary not to copy the card, to keep the open work, and to keep each user
-instruction or approval with its scope, never widened. The card's optional
-frontmatter can narrow the routing note, for example `main_thread_skills: false` for a role that runs
-skills only in a subagent; it never grants a permission or a tool. Every worktree reads the main
-checkout's card, and only the main session gets it. Without a role nothing changes. See
+hook prints instructions for the compaction summary (per Claude Code's hook documentation, not yet
+confirmed in a live session): do not copy the card, keep the open work, and keep each user instruction
+or approval with its scope, never widened. The card's optional frontmatter can narrow the routing note,
+for example `main_thread_skills: false` for a role that runs skills only in a subagent; it never grants a
+permission or a tool. Every worktree reads the main checkout's card, by absolute path, only the main
+session gets it, and the whole session context stays under 9,500 characters. Without a role nothing
+changes but a one-time notice when cards exist. See
 [Role sessions](docs/configuration.md#role-sessions), the example
 [`docs/examples/roles/code-reviewer.md`](docs/examples/roles/code-reviewer.md) and ADR 0118.
 

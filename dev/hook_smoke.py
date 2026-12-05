@@ -143,8 +143,10 @@ def run_hook(
     hook: Path, payload: dict[str, object], cwd: Path, state: Path, scratch: Path,
     extra_env: dict[str, str] | None = None,
 ) -> str | None:
-    """Run one hook; None when it behaved, else the reason."""
-    env = {**os.environ, **(extra_env or {})}
+    """Run one hook; None when it behaved, else the reason. An operator's role
+    (``AGENTIC_FORGE_ROLE``) is not inherited: the smoke must not depend on its window."""
+    inherited = {k: v for k, v in os.environ.items() if k != "AGENTIC_FORGE_ROLE"}
+    env = {**inherited, **(extra_env or {})}
     env["AGENTIC_FORGE_STATE_HOME"] = str(state)
     env["TMPDIR"] = str(scratch)  # `tempfile.gettempdir` reads it, so each run starts from nothing
     env["CLAUDE_PLUGIN_ROOT"] = str(PLUGIN)
@@ -331,7 +333,8 @@ _ROLE_CARD = (
     "# Smoke role\n\nI exist to be injected.\n"
 )
 _ROLE_EXPECTS = (
-    "Role: smoke — card .agentic-forge/roles/smoke.md, last modified ",
+    "/.agentic-forge/roles/smoke.md, last modified ",  # the card's absolute path (ADR 0118)
+    "Role: smoke — card /",
     "I exist to be injected.",
     "in this role, run a matching skill in a subagent, not in the main thread",
     "`agentic-forge:develop`",

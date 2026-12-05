@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """PreCompact hook: tell a role session's compaction summary what not to copy (ADR 0118).
 
-Claude Code reads a PreCompact hook's stdout, on exit 0, as instructions for the compaction summary
-(manual and automatic compaction alike; at most 10,000 characters). For a session started with
-``AGENTIC_FORGE_ROLE`` this prints :data:`agentic_forge.roles.COMPACT_INSTRUCTION`: the card, the
-ledger and the ``also_read`` files are re-read from disk after the compaction, so the summary keeps
-the open work and this sitting's commitments instead, and each user instruction or approval with its
-scope, never widened (``consent_scope: sitting`` adds that approvals end with the sitting). A card's
-``compact_keep`` file follows, cut at 4,000 characters. With no role set, or in a session started as
-an agent (its payload carries ``agent_type``), it prints nothing.
+Per Claude Code's hook documentation (not yet confirmed in a live session), a PreCompact hook's
+stdout on exit 0 becomes instructions for the compaction summary, for manual and automatic
+compaction alike, and hook output is capped at 10,000 characters; this prints at most 9,500. For a
+session started with ``AGENTIC_FORGE_ROLE`` this prints
+:data:`agentic_forge.roles.COMPACT_INSTRUCTION`: the card, the ledger and the ``also_read`` files
+are re-read from disk after the compaction, so the summary keeps the open work and this sitting's
+commitments instead, and each user instruction or approval with its scope, never widened, and only
+approvals the user gave in this conversation (``consent_scope: sitting`` adds that approvals end
+with the sitting). A repository card's ``compact_keep`` is a pointer; only the user's own card's is
+inlined, fenced and labelled as not from the user. With no role set, or in a session started as an
+agent (its payload carries ``agent_type``), it prints nothing.
 
 It **never blocks a compaction**: any error exits 0 with nothing on stdout, and is recorded like
 every hook crash (ADR 0039). Python 3.9, stdlib only.
@@ -25,7 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
 from agentic_forge import diagnostics, roles  # noqa: E402
 
-_LIMIT = 10000  # what Claude Code takes from a PreCompact hook
+# Claude Code caps hook output at 10,000 characters; the instruction (about 1,000) plus a user's
+# compact_keep (at most 4,000 and its labels) stays well under this (ADR 0118 review, M2).
+_LIMIT = 9500
 
 
 def instructions(payload: dict[str, object]) -> str:
