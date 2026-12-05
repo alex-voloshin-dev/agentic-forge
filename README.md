@@ -91,13 +91,16 @@ false}}` in `.agentic-forge/config.json` (in the repo, or in `~/` for every proj
 
 ### Role sessions
 
-A window that holds one role for days (a reviewer, an architect, a coordinator) can keep that role in
-the repository and get it back after every compaction. Write a role card at
-`.agentic-forge/roles/<name>.md` and start Claude Code with `AGENTIC_FORGE_ROLE=<name>`: the session-start
-hook injects the card after the routing note at every start, compaction included, with a pointer to the
-role's ledger and a line telling the session to re-read both before it acts. The card's optional
+A window that holds one role for days (a reviewer, an architect, a coordinator) can keep that role on
+disk and get it back after every compaction. Write a role card at `.agentic-forge/roles/<name>.md` and
+start Claude Code with `AGENTIC_FORGE_ROLE=<name>`. The session-start hook injects the card after the
+routing note at every start, compaction included, under a fixed first line naming the card and when it
+last changed, with a pointer to the role's ledger and a line telling the session to re-read both before
+it acts. It also says that no permission or consent carries over a restart. A PreCompact hook tells the
+compaction summary not to copy the card and to keep the open work instead. The card's optional
 frontmatter can narrow the routing note, for example `main_thread_skills: false` for a role that runs
-skills only in a subagent; it never grants a permission or a tool. Without a role nothing changes. See
+skills only in a subagent; it never grants a permission or a tool. Every worktree reads the main
+checkout's card, and only the main session gets it. Without a role nothing changes. See
 [Role sessions](docs/configuration.md#role-sessions), the example
 [`docs/examples/roles/code-reviewer.md`](docs/examples/roles/code-reviewer.md) and ADR 0118.
 

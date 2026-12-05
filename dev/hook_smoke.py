@@ -16,7 +16,8 @@ Four checks, stdlib only:
    from a package (ADR 0101, ADR 0111), and a commit in a repo that tracks `.venv/bin/ruff`, which
    must run the ruff on PATH and never the tracked one, with no credential-named variable
    (ADR 0115), and the session-start hook loads a role card on a compaction, frontmatter and all,
-   which on a bare ``python3`` means without PyYAML (ADR 0118);
+   which on a bare ``python3`` means without PyYAML, and the pre-compact hook prints its
+   instruction for that role (ADR 0118);
 4. ``bin/af.py``, what skills run on this same interpreter (ADR 0104), answers, as a real process.
 
 A hook script with no payload in :data:`PAYLOADS` is a failure too: a new hook must be smoked.
@@ -60,6 +61,9 @@ PAYLOADS: dict[str, dict[str, object]] = {
     "audit_log.py": {"hook_event_name": "PostToolUse", **_BASH, **_POST},
     "pr_created.py": {"hook_event_name": "PostToolUse", **_BASH, **_POST},
     "pre_router.py": {"hook_event_name": "UserPromptSubmit", "prompt": "hello"},
+    # No role set: it prints nothing (check_role runs it with one).
+    "pre_compact.py": {"hook_event_name": "PreCompact", "trigger": "manual",
+                       "custom_instructions": ""},
     # A lens's read-only git call: it parses the command and allows it, answering with the
     # hardened command as `updatedInput` (JSON on stdout).
     "role_scope.py": {"hook_event_name": "PreToolUse", "agent_type": "agentic-forge:reviewer",
@@ -327,7 +331,7 @@ _ROLE_CARD = (
     "# Smoke role\n\nI exist to be injected.\n"
 )
 _ROLE_EXPECTS = (
-    "Role: smoke (card from .agentic-forge/roles/smoke.md, provided by this repository)",
+    "Role: smoke — card .agentic-forge/roles/smoke.md, last modified ",
     "I exist to be injected.",
     "in this role, run a matching skill in a subagent, not in the main thread",
     "`agentic-forge:develop`",
@@ -337,7 +341,8 @@ _ROLE_EXPECTS = (
 def check_role(failures: list[str], card: str = _ROLE_CARD) -> str:
     """The session-start hook with ``AGENTIC_FORGE_ROLE`` set, on a compaction: it must inject the
     card and narrow the note by its frontmatter. Under a bare 3.9 there is no PyYAML, so this is
-    what reaches the roles module's own frontmatter reader there."""
+    what reaches the roles module's own frontmatter reader there. Then the pre-compact hook for the
+    same role, which must print its instruction as plain text."""
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp).resolve()
         repo, scratch = base / "repo", base / "tmp"
@@ -366,6 +371,19 @@ def check_role(failures: list[str], card: str = _ROLE_CARD) -> str:
         missing = [text for text in _ROLE_EXPECTS if text not in context]
         if missing:
             failures.append(f"role: the context lacks {missing[0]!r}")
+        payload = {"hook_event_name": "PreCompact", "trigger": "auto", "cwd": str(repo),
+                   "session_id": "hook-smoke", "custom_instructions": ""}
+        try:
+            done = subprocess.run(
+                [sys.executable, str(HOOKS / "pre_compact.py")], input=json.dumps(payload),
+                capture_output=True, text=True, cwd=str(repo), env=env, timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            failures.append("role: pre-compact timed out after 60s")
+            return "role run"
+        if done.returncode != 0 or not done.stdout.startswith("Do not copy the role card"):
+            tail = " ".join((done.stderr or done.stdout or "").split())[-300:]
+            failures.append(f"role: pre-compact exit {done.returncode}, no instruction: {tail}")
     return "role run"
 
 

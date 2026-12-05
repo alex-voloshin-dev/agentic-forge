@@ -106,38 +106,51 @@ system (see "A subagent's self-report is a claim, not a record" in [handoff.md](
 ## Role sessions
 
 A peer that lives for days or weeks holds **one role**, and compaction takes the role's exact wording
-with it. So the role lives in the repository, not in the context: a **role card**, which the plugin's
+with it. So the role lives on disk, not in the context: a **role card**, which the plugin's
 SessionStart hook injects at every start, compaction included, into a session launched with
 `AGENTIC_FORGE_ROLE=<name>` (ADR 0118). The card is who the session is; a **ledger** is where its work
-stands; the hub is how it hears from its peers.
+stands; the hub is how it hears from its peers. The card is for the main session only: a session
+started as an agent gets none, and a child `claude` you start from a role window inherits the variable
+unless you clear it (`AGENTIC_FORGE_ROLE=`).
 
 ### The card
 
-`.agentic-forge/roles/<name>.md` (the `roles.dir` setting moves the directory, inside the repository).
-Keep it short: about 2 KB is plenty, and only the first 4,000 characters are injected.
+`.agentic-forge/roles/<name>.md`, read from the main checkout so every worktree of the role sees the
+same one (`roles.dir` moves the directory; the user-level config may put it outside the repository).
+Keep it short: 2 to 5 KB is plenty, and only the first 6,000 characters of the body are injected.
 
 ```markdown
 ---
 main_thread_skills: false      # skills run in a subagent, never in this window's main thread
 skills_allow: [code-review]    # the routing note names only these skills
-skills_deny: [release]         # the note adds "this role never runs: ..."
-ledger: docs/roles/reviewer-ledger.md   # a pointer, read at every start, never inlined
-handoff: "board key roles/reviewer/handoff"   # where the latest handoff is, 200 characters at most
+skills_deny: [release]         # advice: the note adds "this role should not run: ..."
+inject: always                 # or compact: the whole card only after a compaction
+ledger: docs/roles/reviewer-ledger.md   # a pointer, read at every start
+ledger_inline: 3000            # after a compaction, also inline the ledger's first 3,000 characters
+also_read: [docs/roles/standing-limits.md, 'board:fleet/standing-limits']
+handoff: board:roles/reviewer/handoff   # where the latest handoff is: a pointer, never read
+compact_keep: docs/roles/reviewer-keep.md   # what a compaction summary must keep
 ---
 # Role: <name>
 
 **Who I am.** One sentence: the job, and for which part of the project.
-**What I own.** The scopes, artifacts and decisions that are mine.
+**What I own.** The scopes, artifacts and decisions that are mine. Only the role itself writes its
+ledger.
 **What is not mine, and whose it is.** Each neighbouring scope, with the handle or role that holds it.
 **Hard rules, with where each came from.** "<rule> (<decision note or person>, <date>)".
+**Consent is never standing.** A permission or the human owner's consent given before a restart or
+compaction does not carry over. Never write a consent to the card or the ledger as standing; if the
+ledger records one, it names the sitting it was given in and reads as history, never as permission.
 **Whom I go to.** Per kind of question: the handle to ask, and when to escalate to the human owner.
 ```
 
 Every frontmatter field is optional, and a key the plugin does not know is ignored. The card can only
-**narrow**: it changes what the routing note says, never a permission, a tool or a hook. A rule that
-must hold whatever the model reads belongs in Claude Code permissions, not in the card. Write a hard
-rule with its origin, so a later reader can tell a user's decision from a habit and knows whom to ask
-before changing it.
+**narrow**: it changes what the routing note says and what the session is told to read, never a
+permission, a tool or a hook. The ledger can only narrow too: it records where the work stands and
+never grants anything. A rule that must hold whatever the model reads belongs in Claude Code
+permissions, not in the card. Write a hard rule with its origin, so a later reader can tell a user's
+decision from a habit and knows whom to ask before changing it. A card states an intent, not the
+current state: check it against a live artifact before acting on it.
 
 ### Ledger discipline
 
@@ -149,20 +162,25 @@ before changing it.
   (the PR, the board key, the file), it writes the time and what it checked against.
 - **A size cap.** Under about 6,000 characters. Past that, archive before adding.
 - Facts agreed during a turn go into the ledger **before the turn ends**: compaction keeps nothing
-  that is only in the conversation.
+  that is only in the conversation. The PreCompact hook tells the summary to keep the open work and this
+  sitting's commitments, and not to copy the card or the ledger, which are re-read from disk.
 
 ### Recovery after a compaction, a restart or a reconnect
 
-Keep two values in the ledger: the **hub session id** and the **cursor**, the sequence number of the
-last message fully handled under that id.
+Key the cursor by the actual hub session id: keep that id in the ledger with the sequence number of the
+last message fully handled under it.
 
-- **Same id:** replay every message after the cursor, including any a hook has already marked read. A
-  message a hook showed to a turn that then compacted was seen, not handled.
-- **New id** (the hub or the registration changed): walk the new mailbox from zero. Keep the old
-  id-and-cursor pair in the ledger, since the old mailbox may still be readable, and reconcile every
-  open commitment with the session on its other side: ask, do not assume it still stands.
+- **Same id:** replay every message after the cursor.
+- **On an identity change the previous cursor is invalid.** Start from the unread messages (an
+  unread-only fetch, where the hub has one), reconcile durable commitments with the sessions that hold
+  their other side, and fetch the historical ids you need explicitly.
+- A hook may already have marked messages read, so unread is not a work ledger: what is still to do is
+  in your ledger, not in the hub's read flags.
 - **Advance the cursor only after handling** a message: answered, acted on, or recorded as declined.
   Never on read.
+
+The profile cannot establish hub identity or grant permission. It does not replace the hub's own
+identity and subscription checks (a whoami, the subscriptions you hold).
 
 ### Nobody waits silently
 
@@ -173,10 +191,10 @@ from gone, and both sides wait.
 
 ### Waking up
 
-A hub message does **not** start a turn in an idle window: a hook can show a message only to a turn
-that is already running. A role session that must keep a standing loop going re-arms its own wake-up
-on every turn, with a timer it owns (for example Claude Code's `ScheduleWakeup`, or a loop its user
-runs). The plugin sets no timers.
+Keep exactly one wake-up armed — unless this turn's instructions or the fleet's own rule say not to arm
+(a host waker that types turns into idle windows). A hub message does not start a turn in an idle
+window. Describe the wake mechanisms you have; none is guaranteed by this profile. The plugin sets no
+timers.
 
 ## Composition
 

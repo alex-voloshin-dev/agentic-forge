@@ -9,36 +9,51 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ### Added
 
-- **Role sessions** (ADR 0118). A window that holds one role for days gets the role back after every
-  compaction, without a hook of its own.
+- **Role sessions** (ADR 0118, revised after a field review by both fleets' general managers, f4ai's
+  architect, ops, qa and code-reviewer windows, and the kommutator maintainer). A window that holds one
+  role for days gets the role back after every compaction, without a hook of its own.
   - **How it is selected.** Start Claude Code with `AGENTIC_FORGE_ROLE=<name>`. The name is
     `[a-z0-9][a-z0-9-]{0,39}`; anything else is ignored with a notice. The card is
-    `.agentic-forge/roles/<name>.md` in the repository, and the new config key `roles.dir` moves the
-    directory, inside the repository.
-  - **What is injected.** The SessionStart hook injects the card on every source (startup, resume,
-    clear, compact), after the routing note and before the vault map. It is a header naming the card and
-    that this repository provides it, the body cut at 4,000 characters with a line naming the cap, a
-    ledger pointer with "read it now, before acting" (or `ledger not found: <path>`), a handoff pointer,
-    and a re-anchor line: after a compaction, a restart or a change of work unit, re-read the card, the
-    ledger and the latest handoff, check them against a live artifact, and write agreed facts to disk
-    before the turn ends.
+    `.agentic-forge/roles/<name>.md`, read from the **main checkout** so every linked worktree sees the
+    same one. The new key `roles.dir` moves it: inside the repository from a repo file, or anywhere from
+    `~/.agentic-forge/config.json`, which then wins. With the variable unset or empty while cards exist,
+    the session is told once.
+  - **What is injected.** The SessionStart hook injects the role block on every source (startup, resume,
+    clear, compact), after the routing note and before the vault map. It opens with a fixed line, `Role:
+    <name> — card <path>, last modified <UTC>`, present even when the card cannot be read. Then come the
+    body, cut at 6,000 characters (after the frontmatter, so restrictions are never cut) with a line
+    saying where the rest is; a ledger pointer, or with `ledger_inline` its head after a compaction only;
+    `also_read` and handoff pointers (`board:<topic>/<key>` allowed); and a re-anchor line. That line
+    also says a card states an intent, not the current state, to reload deferred tools, and that a
+    permission or consent never carries over a restart or compaction. `inject: compact` keeps the full
+    card for after a compaction.
+  - **Before a compaction.** A new `PreCompact` hook, `pre_compact.py`, tells the summary not to copy the
+    card, the ledger or the `also_read` files, to keep the open work and this sitting's commitments, and
+    to carry no consent forward, plus the card's `compact_keep` file, cut at 4,000 characters. With no
+    role it prints nothing.
   - **The routing note follows the role.** Optional frontmatter can only narrow the advisory routing
     note. `main_thread_skills: false` replaces "invoke that skill rather than doing the work directly"
     with "in this role, run a matching skill in a subagent, not in the main thread". `skills_allow`
-    names only those skills, and `skills_deny` adds "This role never runs: …". Skill names are checked
-    against the plugin's skills, and an unknown one is dropped with a notice. The card never grants a
-    permission, a tool or a hook behaviour. With `routing_note.enabled` off the card is still injected.
-  - **Read like the vault.** The roles directory, the card and the ledger must resolve inside the
-    repository. A link is followed only when it resolves inside. The card must be a regular UTF-8 file
-    of at most 64 KiB. A problem gives a notice once per session, never a crash. Without PyYAML, as under
-    a bare `python3`, a strict reader takes the shapes a card uses, so the narrowing still applies.
+    names only those skills, and `skills_deny` adds "This role should not run: …". Skill names are
+    checked against the plugin's skills, and an unknown one is dropped with a notice. The card never
+    grants a permission, a tool or a hook behaviour. With `routing_note.enabled` off the card is still
+    injected.
+  - **Only the main session.** A session whose payload carries an `agent_type` gets no role block. The
+    `claude` processes the plugin starts (the PR watcher's fixer, the eval runners) no longer inherit
+    `AGENTIC_FORGE_ROLE`, unless a harness sets it on purpose.
+  - **Read like the vault.** The roles directory, the card and its paths must resolve inside the
+    repository, unless the card is the user's own. A link is followed only when it resolves inside. The
+    card must be a regular UTF-8 file of at most 64 KiB. A problem gives a notice once per session,
+    never a crash. Without PyYAML, as under a bare `python3`, a strict reader takes the shapes a card
+    uses, so the narrowing still applies.
   - **No role, no change.** With no role set the session context is byte-identical, which a test pins.
-  - New module `roles.py`. `vault._boundary` becomes the public `vault.repo_boundary`. The hook smoke
-    loads a role on Python 3.9.
+  - New module `roles.py` and hook `pre_compact.py`. The hook smoke loads a role and runs the PreCompact
+    hook on Python 3.9.
   - `patterns/fleet-coordination.md` gains **Role sessions**: the card template and its frontmatter,
-    ledger discipline (few active rows, a ranked next list, a self-check stamp, a size cap), recovery by
-    hub session id and cursor, "nobody waits silently", and the wake caveat (a hub message does not
-    start a turn, so a role re-arms its own wake-up every turn).
+    "consent is never standing", ledger discipline (only the role writes it; few active rows, a ranked
+    next list, a self-check stamp, a size cap), recovery keyed by the actual hub session id (an identity
+    change invalidates the cursor, and unread is not a work ledger), "nobody waits silently", and
+    keeping exactly one wake-up armed unless the fleet's own waker does it.
   - An example card is in `docs/examples/roles/code-reviewer.md`.
   - **Tier-1b with a role.** `dev/run_activation_evals.py --runner claude --env
     AGENTIC_FORGE_ROLE=coordinator` seeds the fixture card `plugin/eval/fixtures/roles/coordinator.md`

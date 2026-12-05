@@ -154,8 +154,8 @@ DEFAULTS: dict[str, Any] = {
     # The SessionStart routing note (2026.9.3). On by default; the switch exists so its contribution
     # can be MEASURED with it off (ADR 0092) — and so an operator who finds it noise can drop it.
     "routing_note": {"enabled": True},
-    # Where the role cards live, relative to the session's directory (ADR 0118). Read only when a
-    # session sets AGENTIC_FORGE_ROLE; the roles module checks it stays inside the repository.
+    # Where the role cards live (ADR 0118): relative to the main checkout's root, and inside it. A
+    # user-level value wins over the repo's and may be absolute; see Settings.roles_dir_user.
     "roles": {"dir": ".agentic-forge/roles"},
     "review": {"passes": 3},  # the bounded review-loop budget N (review-loop.md)
     "external_reviewer": {
@@ -239,9 +239,13 @@ class Settings:
     knowledge_allow_external_vault: bool = False
     pr_watcher_auto_merge_repos: tuple[str, ...] = ()  # `auto_merge: ["owner/name", ...]`
     pr_watcher_trusted_reviewers: tuple[str, ...] = ()
-    # `roles.dir` as written; its shape and that it stays inside the repo are checked by the roles
-    # module, and only when a role is set (ADR 0118). Not a schema pattern, which drops the file.
+    # `roles.dir` (ADR 0118), kept per level because the precedence is the other way round here: the
+    # user-level value, which may name an absolute directory, wins over the repo's, which must stay
+    # inside the repo. `roles_dir` is the repo's value or the default; `roles_dir_user` the user's
+    # or None. Their shape is checked by the roles module, and only when a role is set: a schema
+    # pattern would drop the whole file.
     roles_dir: str = ".agentic-forge/roles"
+    roles_dir_user: str | None = None
 
     def merges_in(self, slug: str) -> bool:
         """True if the watcher may merge in ``owner/name``, the gate permitting. GitHub slugs are
@@ -661,7 +665,11 @@ def _auto_merge_repos(value: Any) -> tuple[str, ...]:
 
 
 def _settings_from(
-    data: dict[str, Any], warnings: tuple[str, ...] = (), *, disabled_by_repo: bool = False
+    data: dict[str, Any],
+    warnings: tuple[str, ...] = (),
+    *,
+    disabled_by_repo: bool = False,
+    roles_dirs: tuple[str | None, str | None] = (None, None),
 ) -> Settings:
     """Build :class:`Settings` from a merged config mapping, coercing every value so a stray type in
     an unvalidated file can't raise (resolve wraps this and falls back to pure defaults if it
@@ -724,15 +732,17 @@ def _settings_from(
         ),
         external_reviewer_disabled_by_repo=disabled_by_repo,
         knowledge_allow_external_vault=_user_allows_external_vault(data),
-        roles_dir=_roles_dir(data),
+        roles_dir=roles_dirs[0] or str(DEFAULTS["roles"]["dir"]),
+        roles_dir_user=roles_dirs[1],
     )
 
 
-def _roles_dir(data: dict[str, Any]) -> str:
-    """``roles.dir``, or the default when it is missing or not a string (an unvalidated file)."""
-    section = data.get("roles")
+def _roles_dir(file_data: dict[str, Any]) -> str | None:
+    """One config file's ``roles.dir``, or None when it is missing or not a string (an unvalidated
+    file). ``(repo, user)``: see :attr:`Settings.roles_dir_user`."""
+    section = file_data.get("roles")
     value = section.get("dir") if isinstance(section, dict) else None
-    return value if isinstance(value, str) else str(DEFAULTS["roles"]["dir"])
+    return value if isinstance(value, str) and value else None
 
 
 def _load_user_config(home: Path | str | None) -> tuple[dict[str, Any], str]:
@@ -825,7 +835,10 @@ def resolve(
                 src["AGENTIC_FORGE_PRE_ROUTER"]
             )
         return _settings_from(
-            data, warnings, disabled_by_repo=_repo_alone_opted_out(user_data, repo_data)
+            data,
+            warnings,
+            disabled_by_repo=_repo_alone_opted_out(user_data, repo_data),
+            roles_dirs=(_roles_dir(repo_data), _roles_dir(user_data)),
         )
     except Exception as exc:
         # An unvalidated (no-jsonschema) malformed file slipped through; never raise — fall back to
@@ -853,4 +866,5 @@ def resolve(
             fallback,
             (*warnings, dropped),
             disabled_by_repo=_repo_alone_opted_out(user_data, repo_data),
+            roles_dirs=(None, _roles_dir(user_data)),
         )

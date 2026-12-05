@@ -72,7 +72,7 @@ def test_main_records_diagnostics_on_error(tmp_path: Path, monkeypatch, capsys) 
     # — WITHOUT the diagnostics toggle (off on a default install), and said to the operator.
     monkeypatch.delenv("AGENTIC_FORGE_DIAGNOSTICS", raising=False)
 
-    def _boom(_cwd: str) -> str:
+    def _boom(_cwd: str, **_payload: object) -> str:
         raise RuntimeError("vault exploded")
 
     monkeypatch.setattr(session_start, "build_context", _boom)

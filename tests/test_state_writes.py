@@ -1689,7 +1689,7 @@ def test_a_failed_context_does_not_throw_away_the_notices(
     (repo / ".git").mkdir(parents=True)
     _write_config(repo, {"state": {"in_repo": True}})
 
-    def boom(_cwd: str) -> str:
+    def boom(_cwd: str, **_payload: object) -> str:
         raise RuntimeError("context exploded")
 
     monkeypatch.setattr(session_start, "build_context", boom)
