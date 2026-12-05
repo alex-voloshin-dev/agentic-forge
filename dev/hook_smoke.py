@@ -15,7 +15,8 @@ Four checks, stdlib only:
    must fail open with its notice, and the commit gate runs a narrowed commit and a `cd ..` commit
    from a package (ADR 0101, ADR 0111), and a commit in a repo that tracks `.venv/bin/ruff`, which
    must run the ruff on PATH and never the tracked one, with no credential-named variable
-   (ADR 0115);
+   (ADR 0115), and the session-start hook loads a role card on a compaction, frontmatter and all,
+   which on a bare ``python3`` means without PyYAML (ADR 0118);
 4. ``bin/af.py``, what skills run on this same interpreter (ADR 0104), answers, as a real process.
 
 A hook script with no payload in :data:`PAYLOADS` is a failure too: a new hook must be smoked.
@@ -319,6 +320,55 @@ def check_merge_gate(failures: list[str]) -> str:
     return "merge gate run"
 
 
+# A role card whose frontmatter narrows the routing note (ADR 0118). Its expected effects are what
+# check_role looks for: the card's header and body, and the note's subagent clause.
+_ROLE_CARD = (
+    "---\nmain_thread_skills: false\nskills_allow:\n  - develop\n---\n"
+    "# Smoke role\n\nI exist to be injected.\n"
+)
+_ROLE_EXPECTS = (
+    "Role: smoke (card from .agentic-forge/roles/smoke.md, provided by this repository)",
+    "I exist to be injected.",
+    "in this role, run a matching skill in a subagent, not in the main thread",
+    "`agentic-forge:develop`",
+)
+
+
+def check_role(failures: list[str], card: str = _ROLE_CARD) -> str:
+    """The session-start hook with ``AGENTIC_FORGE_ROLE`` set, on a compaction: it must inject the
+    card and narrow the note by its frontmatter. Under a bare 3.9 there is no PyYAML, so this is
+    what reaches the roles module's own frontmatter reader there."""
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+        repo, scratch = base / "repo", base / "tmp"
+        (repo / ".agentic-forge" / "roles").mkdir(parents=True)
+        scratch.mkdir()
+        (repo / ".agentic-forge" / "roles" / "smoke.md").write_text(card, encoding="utf-8")
+        payload = {"hook_event_name": "SessionStart", "source": "compact", "cwd": str(repo),
+                   "session_id": "hook-smoke"}
+        env = {**os.environ, "AGENTIC_FORGE_ROLE": "smoke", "HOME": str(base / "home"),
+               "AGENTIC_FORGE_STATE_HOME": str(base / "state"), "TMPDIR": str(scratch),
+               "CLAUDE_PLUGIN_ROOT": str(PLUGIN)}
+        try:
+            done = subprocess.run(
+                [sys.executable, str(HOOKS / "session_start.py")], input=json.dumps(payload),
+                capture_output=True, text=True, cwd=str(repo), env=env, timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            failures.append("role: timed out after 60s")
+            return "role run"
+        try:
+            context = json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
+        except (ValueError, KeyError, TypeError):
+            tail = " ".join((done.stderr or done.stdout or "").split())[-300:]
+            failures.append(f"role: exit {done.returncode}, no context: {tail}")
+            return "role run"
+        missing = [text for text in _ROLE_EXPECTS if text not in context]
+        if missing:
+            failures.append(f"role: the context lacks {missing[0]!r}")
+    return "role run"
+
+
 def check_commands(failures: list[str]) -> int:
     """Run ``af.py`` as a skill does: ``python3 -E``, a script, from a temp directory."""
     calls = (["--help"], ["incident-classify", "--outage"], ["vault-recall", "--query", "x"],
@@ -344,12 +394,13 @@ def main(argv: list[str]) -> int:
     moved = check_moved_commit(failures)
     untrusted = check_untrusted_tool(failures)
     gate = check_merge_gate(failures)
+    role = check_role(failures)
     commands = check_commands(failures)
     version = ".".join(str(v) for v in sys.version_info[:3])
     print(
         f"hook smoke on Python {version}: {compiled} files compiled, "
         f"{len(mods)} hook-reachable modules imported ({' '.join(mods)}), "
-        f"{len(hooks)} hooks run, {narrowed}, {moved}, {untrusted}, {gate}, "
+        f"{len(hooks)} hooks run, {narrowed}, {moved}, {untrusted}, {gate}, {role}, "
         f"{commands} af.py calls"
     )
     for line in failures:

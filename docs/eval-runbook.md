@@ -559,6 +559,16 @@ out of the rate, listed with its error, and more than 10% of them fails a gated 
 timed-out session keeps its partial transcript and shows as `T` in the progress line; a miss with
 no session id is recorded as such rather than dropped.
 
+**With a role** (ADR 0118): `python dev/run_activation_evals.py --runner claude --env
+AGENTIC_FORGE_ROLE=coordinator` seeds the fixture card `plugin/eval/fixtures/roles/coordinator.md`
+(`main_thread_skills: false`) at `.agentic-forge/roles/coordinator.md` in each fixture workspace, so
+every session starts with the role injected and the routing note telling it to run skills in a
+subagent. Another role needs its own card in that folder. A missing card, or `--empty-workdir`, stops
+the run before any session starts. It is a measurement, not a gate, until a baseline exists. Read it
+with care: the scorer counts a `Skill` call anywhere in the transcript and does not yet separate the
+main thread from a subagent, so it does not isolate "the main thread still invoked a skill". Without
+`AGENTIC_FORGE_ROLE` the stand is unchanged.
+
 Setup:
 
 1. Run `claude setup-token` locally and copy the token.

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""SessionStart hook: inject the target repo's knowledge-vault map (ADR 0018).
+"""SessionStart hook: inject the routing note, the session's role card and the vault map.
 
 Reads the hook payload on stdin (using ``cwd`` as the repo root), builds a compact map of the
-project's knowledge vault via :func:`agentic_forge.vault.session_summary`, and emits it as
-SessionStart ``additionalContext``, after the skill-routing note and any once-per-session notices
-(a half-done state migration, a config file that had to be dropped). It **never blocks the
-session**: any error exits 0 — recorded regardless of the diagnostics toggle and announced once —
-because a knowledge injection must never break session startup.
+project's knowledge vault via :func:`agentic_forge.vault.session_summary` (ADR 0018), and emits it
+as SessionStart ``additionalContext``, after the skill-routing note, the role card of a session
+started with ``AGENTIC_FORGE_ROLE`` (ADR 0118), and any once-per-session notices (a half-done state
+migration, a config file that had to be dropped, a role card that could not be read). It **never
+blocks the session**: any error exits 0 — recorded regardless of the diagnostics toggle and
+announced once — because a knowledge injection must never break session startup.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from pathlib import Path
 # tested vault helpers. <plugin>/hooks/scripts/session_start.py -> <plugin>/lib
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
-from agentic_forge import diagnostics, observability, settings, vault  # noqa: E402
+from agentic_forge import diagnostics, observability, roles, settings, vault  # noqa: E402
 
 # The measured problem (ADR 0088): a session reaches for the matching skill on ~0.35 of the
 # requests squarely in its domain, and the rate falls the EASIER the task is to just do by hand —
@@ -33,13 +34,29 @@ from agentic_forge import diagnostics, observability, settings, vault  # noqa: E
 # so the note says that instead of pushing the full process onto a one-line fix. The hook runs on
 # every SessionStart source, compaction included; that re-injection is deliberate (it is what
 # keeps the routing alive in a long session).
-SKILL_ROUTING_NOTE = (
+_ROUTING_LEAD = (
     "agentic-forge skills are WORKFLOWS, not reference material: each one runs a multi-step "
-    "process (fan-out, review gates, handoff artifacts) that doing the task by hand skips. When a "
-    "request matches an agentic-forge skill's description — reviewing a change, implementing a "
-    "planned step, designing, planning, researching, cutting a release — invoke that skill rather "
-    "than doing the work directly; the skill itself scales its process to the size of the change."
+    "process (fan-out, review gates, handoff artifacts) that doing the task by hand skips. "
 )
+_MATCH_ANY = (
+    "When a request matches an agentic-forge skill's description — reviewing a change, "
+    "implementing a planned step, designing, planning, researching, cutting a release — "
+)
+_INVOKE = "invoke that skill rather than doing the work directly"
+_TAIL = "; the skill itself scales its process to the size of the change."
+SKILL_ROUTING_NOTE = _ROUTING_LEAD + _MATCH_ANY + _INVOKE + _TAIL
+
+# How a role card narrows the note (ADR 0118). Advisory, as the field asked: nothing here blocks a
+# skill. `main_thread_skills: false` replaces the invoke clause; `skills_allow` replaces the list
+# of examples with the skills the role uses; `skills_deny` adds a sentence. Without a role, or with
+# a card that narrows nothing, the note is SKILL_ROUTING_NOTE byte for byte.
+_IN_A_SUBAGENT = "in this role, run a matching skill in a subagent, not in the main thread"
+_MATCH_ALLOWED = (
+    "When a request matches the description of one of the agentic-forge skills this role uses — "
+    "{skills} — "
+)
+_NO_SKILLS = "This role runs no agentic-forge skill."
+_DENIED = " This role never runs: {skills}."
 
 # Item 6 of the field queue (ADR 0113, amended 2026-11-27): a fleet found that setting a cheaper
 # subagent model made each delegation cheaper but started none — eleven sessions over two weeks did
@@ -54,9 +71,31 @@ DELEGATION_SENTENCE = (
 _DELEGATION_PATTERN = Path(__file__).resolve().parents[2] / "patterns" / "cheap-delegation.md"
 
 
-def routing_note(pattern: Path = _DELEGATION_PATTERN) -> str:
-    """The whole note: the routing sentences, then the delegation one naming ``pattern``."""
-    return f"{SKILL_ROUTING_NOTE} {DELEGATION_SENTENCE.format(pattern=pattern)}"
+def _skills(names: tuple[str, ...]) -> str:
+    return ", ".join(f"`agentic-forge:{name}`" for name in names)
+
+
+def _routing_sentences(role: roles.Role | None) -> str:
+    """The routing sentences, narrowed by ``role``'s card when it says so."""
+    if role is None or not role.narrows_routing:
+        return SKILL_ROUTING_NOTE
+    allowed = role.skills_allow
+    if allowed is not None:
+        allowed = tuple(name for name in allowed if name not in role.skills_deny)
+    if allowed == ():
+        return _ROUTING_LEAD + _NO_SKILLS
+    match = _MATCH_ANY if allowed is None else _MATCH_ALLOWED.format(skills=_skills(allowed))
+    act = _INVOKE if role.main_thread_skills else _IN_A_SUBAGENT
+    note = _ROUTING_LEAD + match + act + _TAIL
+    if role.skills_deny:
+        note += _DENIED.format(skills=_skills(role.skills_deny))
+    return note
+
+
+def routing_note(pattern: Path = _DELEGATION_PATTERN, *, role: roles.Role | None = None) -> str:
+    """The whole note: the routing sentences (narrowed by ``role``'s card, ADR 0118), then the
+    delegation one naming ``pattern``."""
+    return f"{_routing_sentences(role)} {DELEGATION_SENTENCE.format(pattern=pattern)}"
 
 
 def build_context(cwd: str) -> str:
@@ -64,15 +103,20 @@ def build_context(cwd: str) -> str:
 
     The routing note goes first, whether or not the repo has a knowledge vault, unless
     ``routing_note.enabled`` is off (``AGENTIC_FORGE_ROUTING_NOTE=0`` — the switch its own A/B uses,
-    ADR 0091). The vault map follows when there is one."""
+    ADR 0091). The role card of a session started with ``AGENTIC_FORGE_ROLE`` comes next, whether
+    or not the note is on: that switch covers the note only (ADR 0118). The vault map follows when
+    there is one. With no role set the output is what it was before roles existed."""
+    role = roles.load(cwd).role
     summary = vault.session_summary(cwd)
-    note = routing_note() if settings.resolve(cwd).routing_note_enabled else ""
-    parts = [p for p in (note, summary) if p.strip()]
+    note = routing_note(role=role) if settings.resolve(cwd).routing_note_enabled else ""
+    card = roles.render(role) if role is not None else ""
+    parts = [p for p in (note, card, summary) if p.strip()]
     return "\n\n".join(parts)
 
 
 _CONFIG_MARKER = "settings:dropped-config"
 _OUTSIDE_VAULT_MARKER = "knowledge:outside-repo"
+_ROLE_MARKER = "roles:notice"
 
 
 def config_notice(cwd: str, resolved: settings.Settings, session_id: str | None) -> str:
@@ -94,6 +138,16 @@ def outside_vault_notice(cwd: str, session_id: str | None) -> str:
     notice = vault.outside_repo_notice(cwd)
     if notice and diagnostics.once_per_session(cwd, _OUTSIDE_VAULT_MARKER, session_id):
         return notice
+    return ""
+
+
+def role_notice(cwd: str, session_id: str | None) -> str:
+    """What is wrong with this session's role, if anything — the FIRST time this session, then "".
+    An invalid name, a card that is missing or not read, frontmatter that was ignored: the role
+    block itself is injected at every start, but these are said once (ADR 0118)."""
+    notices = roles.load(cwd).notices
+    if notices and diagnostics.once_per_session(cwd, _ROLE_MARKER, session_id):
+        return "\n".join(notices)
     return ""
 
 
@@ -133,6 +187,7 @@ def main() -> int:
         # just been spent, or a repo could hide warnings about itself (ADR 0102).
         context = ""
         try:
+            notice = "\n\n".join(n for n in (notice, role_notice(cwd, session_id)) if n)
             context = build_context(cwd)
         except Exception as exc:
             crash = diagnostics.hook_crash(

@@ -32,6 +32,7 @@ routing is measured by Tier-1, against the listing a maintainer sees.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -48,6 +49,8 @@ __all__ = [
     "NO_SESSION",
     "FIXTURE_REPO",
     "FIXTURE_DOCS",
+    "FIXTURE_ROLES",
+    "role_fixture",
     "prepare_workspace",
     "WHY_PROMPT",
     "WHY_BUCKETS",
@@ -138,6 +141,10 @@ FIXTURE_DOCS = {  # src (relative to the plugin) -> dest (relative to the worksp
     "eval/fixtures/activation/knowledge/auth-approach.md": "docs/knowledge/auth-approach.md",
 }
 _FEATURE_BRANCH = "feature/task-priorities"
+# Role cards a run may load with `--env AGENTIC_FORGE_ROLE=<name>` (ADR 0118): `<name>.md` here is
+# seeded at `.agentic-forge/roles/<name>.md` in the workspace, and only for that run, so a run with
+# no role keeps the stand it always had.
+FIXTURE_ROLES = "eval/fixtures/roles"
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -149,13 +156,28 @@ def _git(repo: Path, *args: str) -> None:
     )
 
 
-def prepare_workspace(plugin_dir: Path, dest: Path) -> Path:
+def role_fixture(plugin_dir: Path, role: str) -> Path:
+    """The fixture card for ``role``. Raises ``ValueError`` for a name that is not a role name and
+    ``FileNotFoundError`` for one with no card, so a mistyped role fails before any session runs
+    rather than measuring a session that only got a "no card" notice."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", role):
+        raise ValueError(f"not a role name: {role!r}")
+    card = plugin_dir / FIXTURE_ROLES / f"{role}.md"
+    if not card.is_file():
+        raise FileNotFoundError(f"no fixture role card: {card}")
+    return card
+
+
+def prepare_workspace(plugin_dir: Path, dest: Path, *, role: str | None = None) -> Path:
     """Materialize ``dest/repo`` as the workspace a Tier-1b prompt runs in (ADR 0090).
 
     A copy of the spine fixture repo with the SDLC docs seeded, ``git init`` + a baseline commit
     on ``main``, then a feature branch carrying one committed change AND one unstaged edit — so
     ``git diff``, ``git diff main..HEAD`` and "this branch" all have content, and "the plan" is a
-    real file. Idempotent per call; each prompt should get its own ``dest``."""
+    real file. Idempotent per call; each prompt should get its own ``dest``. With ``role``, its
+    fixture card (:func:`role_fixture`) is committed at ``.agentic-forge/roles/<role>.md`` too,
+    for a session started with ``AGENTIC_FORGE_ROLE=<role>`` (ADR 0118)."""
+    card = role_fixture(plugin_dir, role) if role else None
     repo = dest / "repo"
     if repo.exists():
         shutil.rmtree(repo)
@@ -166,6 +188,10 @@ def prepare_workspace(plugin_dir: Path, dest: Path) -> Path:
         target = repo / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text((plugin_dir / src).read_text(encoding="utf-8"), encoding="utf-8")
+    if card is not None:
+        target = repo / ".agentic-forge" / "roles" / card.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(card.read_text(encoding="utf-8"), encoding="utf-8")
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "baseline")
