@@ -44,6 +44,7 @@ __all__ = [
     "recall_notes",
     "session_summary",
     "outside_repo_notice",
+    "repo_boundary",
 ]
 
 VAULT_DIRNAME = "docs/knowledge"
@@ -104,11 +105,12 @@ _OUTSIDE = (
 )
 
 
-def _boundary(repo: Path | str) -> str:
+def repo_boundary(repo: Path | str) -> str:
     """What "inside the repo" is measured against: the nearest ancestor of ``repo`` holding a
     ``.git`` entry, since ``repo`` is often the session's working directory, a package inside the
     checkout. With none, ``repo`` itself. Deliberately not ``diagnostics.main_repo_root``, which
-    follows a ``.git`` file's pointer to wherever it says: a linked worktree is its own boundary."""
+    follows a ``.git`` file's pointer to wherever it says: a linked worktree is its own boundary.
+    Real path, no trailing separator. The role cards are held to the same boundary (ADR 0118)."""
     real = os.path.realpath(repo)
     current = real
     while not os.path.lexists(os.path.join(current, ".git")):
@@ -123,7 +125,7 @@ def _vault_allowed(repo: Path | str) -> bool:
     """True if the vault directory resolves to the repo or below it, however it gets there, or the
     operator allows otherwise (ADR 0102). A plain path rule, so it does not matter who made a link
     or what tracks it, and it starts no process: the session-start hook comes through here."""
-    boundary = _boundary(repo)
+    boundary = repo_boundary(repo)
     real_vault = os.path.realpath(vault_path(repo))
     if real_vault == boundary or real_vault.startswith(boundary.rstrip(os.sep) + os.sep):
         return True

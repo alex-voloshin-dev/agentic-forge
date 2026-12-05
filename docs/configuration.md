@@ -28,6 +28,7 @@ repo, those four reviewer keys, `state.in_repo`, `knowledge.allow_external_vault
 | `logs.keep_bytes` | int | `5242880` | Bytes of the newest records kept in the live log when rotating. |
 | `logs.archives` | int | `6` | How many gzipped archives of rotated-out records to keep in `<state root>/archive/` (`audit-<timestamp>.jsonl.gz`), oldest pruned first. `0` restores the pre-2026.9.1 behaviour of discarding them. A rotation announces the span it moved **in days**, and where (ADR 0081). |
 | `routing_note.enabled` | bool | `true` | The SessionStart note telling the session that agentic-forge skills are workflows to invoke (2026.9.3). Overridable with `AGENTIC_FORGE_ROUTING_NOTE` — the switch its own A/B uses (ADR 0092). See [The session-start routing note](#the-session-start-routing-note). |
+| `roles.dir` | string | `".agentic-forge/roles"` | Where the role cards live, relative to the session's directory (ADR 0118). Read only in a session started with `AGENTIC_FORGE_ROLE=<name>`, which gets `<roles.dir>/<name>.md` injected at every start. It must be a relative path that resolves inside the repository; otherwise no card is read and the session is told once. See [Role sessions](#role-sessions). |
 | `pre_router.enabled` | bool | `false` | The deterministic pre-router hook (ADR 0089): on each prompt, name the clearly-matching skill in the prompt's context. Suggests only; never invokes. **Off by default** — measured at +0.095 activation over the session note (inside single-run noise) on a stand ADR 0090 then found empty, so the null result is uninterpretable; it stays off because the honest baseline left it nothing to fix (ADR 0091). Overridable with `AGENTIC_FORGE_PRE_ROUTER`. |
 | `logs.enabled` | bool | `true` | Write a redacted audit record per tool call (ADR 0019/0078). **On by default** — it is the only record of what the agent did, and the substrate of the diagnostics bundle. Turning it off stops the writing; it does not move the file (that is ADR 0072's state root). Overridable with `AGENTIC_FORGE_LOGS`. |
 | `diagnostics.enabled` | bool | `false` | Turn on the self-diagnostics log `~/.agentic-forge/state/<repo-slug>/diagnostics.jsonl` (ADR 0072) — guardrail denials, pipeline failures (ADR 0039). **This is "the logger."** Hook crashes are recorded regardless of this switch and announced once per session (ADR 0094); the file is rotated at session start under the `logs.*` bounds. |
@@ -92,7 +93,63 @@ at the pattern rather than restating it. The same switch turns it off with the r
 ```
 
 or set `AGENTIC_FORGE_ROUTING_NOTE=0` in the environment Claude Code starts with. The vault map and the
-once-per-session notices are still injected; only the note goes.
+once-per-session notices are still injected; only the note goes. So is a [role card](#role-sessions):
+the switch covers the note only.
+
+### Role sessions
+
+A window that lives for days or weeks and holds one role (a reviewer, an architect, a coordinator) loses
+the exact wording of that role at each compaction. Since ADR 0118 the role can live in the repository and
+come back by itself: start Claude Code with `AGENTIC_FORGE_ROLE=<name>` in its environment, and the
+`SessionStart` hook injects the card `.agentic-forge/roles/<name>.md` at **every** start (startup, resume,
+`/clear` and compaction). With no role set nothing is read and the session context is exactly what it was.
+
+```sh
+AGENTIC_FORGE_ROLE=code-reviewer claude
+```
+
+A role name is lower-case letters, digits and hyphens, starting with a letter or digit, at most 40
+characters (`[a-z0-9][a-z0-9-]{0,39}`). Anything else is ignored with a notice, so the name never forms
+a path. `roles.dir` moves the directory, inside the repository.
+
+**What is injected**, after the routing note and before the vault map:
+
+1. `Role: <name> (card from <path>, provided by this repository)`. The card is repository text, with
+   the same trust as the repository's `CLAUDE.md`.
+2. The card body, up to 4,000 characters. A longer one is cut, with a line naming the cap.
+3. With `ledger` set: `` Ledger: `<path>`. Read it now, before acting. `` The ledger is never inlined, so
+   the per-start cost stays bounded. If the file is missing: `ledger not found: <path>`.
+4. With `handoff` set: `Handoff: <text>`.
+5. "After a compaction, a restart or a change of work unit: re-read this card, your ledger and the latest
+   handoff, compare them with a live artifact (the PR, the board key, the file) before you act, and write
+   facts agreed this turn to disk before the turn ends."
+
+**The card** is free Markdown: who I am, what I own, what is not mine and whose it is, hard rules with
+where each came from, and whom I go to. A worked example is
+[`docs/examples/roles/code-reviewer.md`](examples/roles/code-reviewer.md); the template and the habits
+that go with it (a ledger, recovery after a restart, waking up) are in the plugin's
+`patterns/fleet-coordination.md`, "Role sessions". Optional frontmatter, every field optional:
+
+| Field | Effect on the routing note |
+|---|---|
+| `main_thread_skills: false` | "invoke that skill rather than doing the work directly" becomes "in this role, run a matching skill in a subagent, not in the main thread". |
+| `skills_allow: [a, b]` | The note names only these skills, instead of every agentic-forge skill. An empty list says the role runs none. |
+| `skills_deny: [c]` | The note adds "This role never runs: `agentic-forge:c`." A denied skill is also taken out of `skills_allow`. |
+| `ledger: <path>` | A pointer, relative to the session's directory; it must resolve inside the repository. |
+| `handoff: <text>` | Where the latest handoff is, such as a board key: one line, 200 characters at most. |
+
+Skill names may be written bare or as `agentic-forge:<name>`; one this plugin does not ship is dropped
+with a notice. A key the plugin does not know is ignored. **The card can only narrow.** The routing note
+stays advisory: nothing blocks a skill. The card never grants a permission, a tool or a hook behaviour.
+A role that needs a hard block uses Claude Code permissions.
+
+**Reading is held to the vault's rules.** The roles directory, the card and the ledger must resolve inside
+the repository, which is the nearest directory up holding `.git`. A link is followed only when it resolves
+inside, such as a versioned `reviewer.md -> reviewer-v3.md`. The card must be a regular UTF-8 file of at
+most 64 KiB. Frontmatter that cannot be read is ignored with a notice, and the body is still injected.
+Without PyYAML, as under a bare `python3`, a strict reader takes the shapes shown here: `key: value`,
+`[a, b]`, `- item` lists, `true`/`false`, quotes and `#` comments. Every problem gives a notice once per
+session (a missing card: `role <name>: no card at <path>`), and none of them stops the session.
 
 ### What the test gate runs on
 
@@ -426,6 +483,7 @@ These win over both files (an empty value is ignored, so `export VAR=` can't clo
 | `AGENTIC_FORGE_LOGS` | `logs.enabled` |
 | `AGENTIC_FORGE_ROUTING_NOTE` | `routing_note.enabled` |
 | `AGENTIC_FORGE_PRE_ROUTER` | `pre_router.enabled` |
+| `AGENTIC_FORGE_ROLE` | not a key: the role this session holds; its card is injected at every start (ADR 0118, [Role sessions](#role-sessions)) |
 | `AGENTIC_FORGE_STATE_HOME` | the state root itself (not a key): where runtime state lives when the default is not wanted (ADR 0072) |
 
 ## Enabling the logger (example)

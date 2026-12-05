@@ -2253,6 +2253,9 @@ _NOT_STATE_WRITERS = {
     "lib/agentic_forge/artifact_home.py": (
         "its one os.open is O_RDONLY | O_NOFOLLOW, to read a document's first bytes for its format"
     ),
+    "lib/agentic_forge/roles.py": (
+        "its one os.open is O_RDONLY | O_NOFOLLOW | O_NONBLOCK, to read a role card (ADR 0118)"
+    ),
 }
 _WRITE_METHODS = {"write_text", "write_bytes", "touch", "symlink_to", "hardlink_to"}
 _WRITE_FUNCTIONS = {

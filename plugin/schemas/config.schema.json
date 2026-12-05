@@ -228,6 +228,19 @@
           "description": "Default true. Overridable with AGENTIC_FORGE_ROUTING_NOTE \u2014 the switch the note's own A/B uses (ADR 0092)."
         }
       }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Role sessions (ADR 0118): a session started with AGENTIC_FORGE_ROLE=<name> gets the card <roles.dir>/<name>.md injected at every SessionStart. Nothing here is read when no role is set.",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Directory of the role cards, relative to the session's directory. Default .agentic-forge/roles. It must be relative and resolve inside the repository (checked in code when a role is set, not by a pattern here, so a bad value cannot drop the whole file); otherwise no card is read and the session is told once."
+        }
+      }
     }
   }
 }

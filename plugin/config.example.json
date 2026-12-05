@@ -49,5 +49,8 @@
   },
   "routing_note": {
     "enabled": true
+  },
+  "roles": {
+    "dir": ".agentic-forge/roles"
   }
 }

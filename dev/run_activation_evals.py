@@ -120,7 +120,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--env", action="append", default=[], metavar="KEY=VALUE",
         help="Environment for the sessions under test, e.g. AGENTIC_FORGE_PRE_ROUTER=1 — the "
-        "condition you measured, made explicit.",
+        "condition you measured, made explicit. AGENTIC_FORGE_ROLE=<name> also seeds the fixture "
+        "role card plugin/eval/fixtures/roles/<name>.md into each workspace (ADR 0118).",
     )
     parser.add_argument(
         "--min-activation", type=float, default=None,
@@ -130,6 +131,12 @@ def main(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv[1:])
     plugin_dir: Path = args.plugin.resolve()
+    env = dict(kv.split("=", 1) for kv in args.env if "=" in kv)
+    role = env.get("AGENTIC_FORGE_ROLE") or None
+    problem = _role_problem(plugin_dir, role, args.empty_workdir)
+    if problem:
+        print(f"Tier-1b: {problem}", flush=True)
+        return 2
 
     from agentic_forge import tier1_runner
 
@@ -141,7 +148,6 @@ def main(argv: list[str]) -> int:
         return 0 if not problems else 1
 
     _eval_cli.warn_if_api_key_set(args.runner)
-    env = dict(kv.split("=", 1) for kv in args.env if "=" in kv)
     # Claude Code's own skills (the fixture the Tier-1 built-in condition reads, ADR 0086): a BARE
     # `Skill(code-review)` in a live session is the built-in, not ours, so it scores as a collision
     # rather than a hit (M6). A namespaced call is a hit as before.
@@ -168,7 +174,9 @@ def main(argv: list[str]) -> int:
 
             def fresh_workspace() -> Path:  # pragma: no cover -- exercised by the lib's own test
                 counter[0] += 1
-                return activation.prepare_workspace(plugin_dir, Path(tmp) / f"p{counter[0]}")
+                return activation.prepare_workspace(
+                    plugin_dir, Path(tmp) / f"p{counter[0]}", role=role
+                )
 
             reports = activation.run_activation(
                 plugin_dir, run_fn, skills=args.skills,
@@ -199,6 +207,24 @@ def main(argv: list[str]) -> int:
     if args.ask_why:
         _print_why(reports)
     return 0 if verdict.passed else 1
+
+
+def _role_problem(plugin_dir: Path, role: str | None, empty_workdir: bool) -> str:
+    """Why a run with ``role`` cannot measure it, or "". A role session needs its card in the
+    workspace, so a role with no fixture card, or a run in an empty directory, would only measure a
+    session told "no card" (ADR 0118)."""
+    if role is None:
+        return ""
+    if empty_workdir:
+        return (
+            "AGENTIC_FORGE_ROLE needs the fixture repo, where its card is seeded; drop "
+            "--empty-workdir"
+        )
+    try:
+        activation.role_fixture(plugin_dir, role)
+    except (ValueError, FileNotFoundError) as exc:
+        return str(exc)
+    return ""
 
 
 def _print_why(reports: list[activation.ActivationReport]) -> None:

@@ -154,6 +154,9 @@ DEFAULTS: dict[str, Any] = {
     # The SessionStart routing note (2026.9.3). On by default; the switch exists so its contribution
     # can be MEASURED with it off (ADR 0092) — and so an operator who finds it noise can drop it.
     "routing_note": {"enabled": True},
+    # Where the role cards live, relative to the session's directory (ADR 0118). Read only when a
+    # session sets AGENTIC_FORGE_ROLE; the roles module checks it stays inside the repository.
+    "roles": {"dir": ".agentic-forge/roles"},
     "review": {"passes": 3},  # the bounded review-loop budget N (review-loop.md)
     "external_reviewer": {
         "enabled": True,  # on by default (ADR 0057)
@@ -236,6 +239,9 @@ class Settings:
     knowledge_allow_external_vault: bool = False
     pr_watcher_auto_merge_repos: tuple[str, ...] = ()  # `auto_merge: ["owner/name", ...]`
     pr_watcher_trusted_reviewers: tuple[str, ...] = ()
+    # `roles.dir` as written; its shape and that it stays inside the repo are checked by the roles
+    # module, and only when a role is set (ADR 0118). Not a schema pattern, which drops the file.
+    roles_dir: str = ".agentic-forge/roles"
 
     def merges_in(self, slug: str) -> bool:
         """True if the watcher may merge in ``owner/name``, the gate permitting. GitHub slugs are
@@ -718,7 +724,15 @@ def _settings_from(
         ),
         external_reviewer_disabled_by_repo=disabled_by_repo,
         knowledge_allow_external_vault=_user_allows_external_vault(data),
+        roles_dir=_roles_dir(data),
     )
+
+
+def _roles_dir(data: dict[str, Any]) -> str:
+    """``roles.dir``, or the default when it is missing or not a string (an unvalidated file)."""
+    section = data.get("roles")
+    value = section.get("dir") if isinstance(section, dict) else None
+    return value if isinstance(value, str) else str(DEFAULTS["roles"]["dir"])
 
 
 def _load_user_config(home: Path | str | None) -> tuple[dict[str, Any], str]:

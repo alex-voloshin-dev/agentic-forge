@@ -103,6 +103,81 @@ system (see "A subagent's self-report is a claim, not a record" in [handoff.md](
 - **Never put secrets on a board** or in a hub message: every session in the fleet, and whoever
   runs the hub, can read them.
 
+## Role sessions
+
+A peer that lives for days or weeks holds **one role**, and compaction takes the role's exact wording
+with it. So the role lives in the repository, not in the context: a **role card**, which the plugin's
+SessionStart hook injects at every start, compaction included, into a session launched with
+`AGENTIC_FORGE_ROLE=<name>` (ADR 0118). The card is who the session is; a **ledger** is where its work
+stands; the hub is how it hears from its peers.
+
+### The card
+
+`.agentic-forge/roles/<name>.md` (the `roles.dir` setting moves the directory, inside the repository).
+Keep it short: about 2 KB is plenty, and only the first 4,000 characters are injected.
+
+```markdown
+---
+main_thread_skills: false      # skills run in a subagent, never in this window's main thread
+skills_allow: [code-review]    # the routing note names only these skills
+skills_deny: [release]         # the note adds "this role never runs: ..."
+ledger: docs/roles/reviewer-ledger.md   # a pointer, read at every start, never inlined
+handoff: "board key roles/reviewer/handoff"   # where the latest handoff is, 200 characters at most
+---
+# Role: <name>
+
+**Who I am.** One sentence: the job, and for which part of the project.
+**What I own.** The scopes, artifacts and decisions that are mine.
+**What is not mine, and whose it is.** Each neighbouring scope, with the handle or role that holds it.
+**Hard rules, with where each came from.** "<rule> (<decision note or person>, <date>)".
+**Whom I go to.** Per kind of question: the handle to ask, and when to escalate to the human owner.
+```
+
+Every frontmatter field is optional, and a key the plugin does not know is ignored. The card can only
+**narrow**: it changes what the routing note says, never a permission, a tool or a hook. A rule that
+must hold whatever the model reads belongs in Claude Code permissions, not in the card. Write a hard
+rule with its origin, so a later reader can tell a user's decision from a habit and knows whom to ask
+before changing it.
+
+### Ledger discipline
+
+- **Few active rows.** One row per piece of work in flight: what, its state, the next action, and whom
+  it waits on. Finished rows move to an archive file.
+- **A ranked next list.** What to pick up after the current unit, in order, so a restarted session
+  does not re-plan from nothing.
+- **A self-check stamp.** When the session re-reads the ledger and checks it against a live artifact
+  (the PR, the board key, the file), it writes the time and what it checked against.
+- **A size cap.** Under about 6,000 characters. Past that, archive before adding.
+- Facts agreed during a turn go into the ledger **before the turn ends**: compaction keeps nothing
+  that is only in the conversation.
+
+### Recovery after a compaction, a restart or a reconnect
+
+Keep two values in the ledger: the **hub session id** and the **cursor**, the sequence number of the
+last message fully handled under that id.
+
+- **Same id:** replay every message after the cursor, including any a hook has already marked read. A
+  message a hook showed to a turn that then compacted was seen, not handled.
+- **New id** (the hub or the registration changed): walk the new mailbox from zero. Keep the old
+  id-and-cursor pair in the ledger, since the old mailbox may still be readable, and reconcile every
+  open commitment with the session on its other side: ask, do not assume it still stands.
+- **Advance the cursor only after handling** a message: answered, acted on, or recorded as declined.
+  Never on read.
+
+### Nobody waits silently
+
+A role that is blocked says so to the session it waits on: what it needs and by when. A role that
+cannot take a request says so at once, with the session to ask instead. A request that will take a
+while gets a status reply ("received, after unit X"). Silence leaves the asker unable to tell slow
+from gone, and both sides wait.
+
+### Waking up
+
+A hub message does **not** start a turn in an idle window: a hook can show a message only to a turn
+that is already running. A role session that must keep a standing loop going re-arms its own wake-up
+on every turn, with a timer it owns (for example Claude Code's `ScheduleWakeup`, or a loop its user
+runs). The plugin sets no timers.
+
 ## Composition
 
 - [handoff.md](handoff.md) — phase-to-phase artifacts; the decision notes a broadcast points to.

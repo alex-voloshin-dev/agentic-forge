@@ -128,6 +128,18 @@ is a no-op without a vault and **never blocks the session** (any error exits 0).
 in the tested `vault.py`; the hook is thin glue. This establishes the `plugin/hooks/` pattern that
 L4 (guardrails) will reuse.
 
+What the hook injects today, in order: the once-per-session notices; the skill-routing note (ADR
+0088, switchable with `routing_note.enabled`); the **role card** of a session started with
+`AGENTIC_FORGE_ROLE=<name>` (ADR 0118); then the vault map. The role card is read by `roles.py` from
+`<roles.dir>/<name>.md` under the same boundary as the vault (`vault.repo_boundary`): the directory,
+the card and the ledger it points to must resolve inside the repository, and the card must be a
+regular UTF-8 file of at most 64 KiB. The block is a header naming the card and that this repository
+provides it, the body cut at 4,000 characters, a ledger pointer (never inlined) and a handoff pointer
+when set, and a re-anchor line. The card's frontmatter can only narrow the routing note
+(`main_thread_skills`, `skills_allow`, `skills_deny`), and with the note switched off the card is still
+injected. The hook has no `source` matcher, so all of this comes back after a compaction, which is the
+case role sessions need. With no role set the context is byte-identical to what it was before roles.
+
 ## Eval model
 
 - **Tier-0:** `validate.py`; `vault.py` and the hook are unit-tested (vault 99% line+branch when last measured).

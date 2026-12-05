@@ -7,6 +7,44 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Added
+
+- **Role sessions** (ADR 0118). A window that holds one role for days gets the role back after every
+  compaction, without a hook of its own.
+  - **How it is selected.** Start Claude Code with `AGENTIC_FORGE_ROLE=<name>`. The name is
+    `[a-z0-9][a-z0-9-]{0,39}`; anything else is ignored with a notice. The card is
+    `.agentic-forge/roles/<name>.md` in the repository, and the new config key `roles.dir` moves the
+    directory, inside the repository.
+  - **What is injected.** The SessionStart hook injects the card on every source (startup, resume,
+    clear, compact), after the routing note and before the vault map. It is a header naming the card and
+    that this repository provides it, the body cut at 4,000 characters with a line naming the cap, a
+    ledger pointer with "read it now, before acting" (or `ledger not found: <path>`), a handoff pointer,
+    and a re-anchor line: after a compaction, a restart or a change of work unit, re-read the card, the
+    ledger and the latest handoff, check them against a live artifact, and write agreed facts to disk
+    before the turn ends.
+  - **The routing note follows the role.** Optional frontmatter can only narrow the advisory routing
+    note. `main_thread_skills: false` replaces "invoke that skill rather than doing the work directly"
+    with "in this role, run a matching skill in a subagent, not in the main thread". `skills_allow`
+    names only those skills, and `skills_deny` adds "This role never runs: …". Skill names are checked
+    against the plugin's skills, and an unknown one is dropped with a notice. The card never grants a
+    permission, a tool or a hook behaviour. With `routing_note.enabled` off the card is still injected.
+  - **Read like the vault.** The roles directory, the card and the ledger must resolve inside the
+    repository. A link is followed only when it resolves inside. The card must be a regular UTF-8 file
+    of at most 64 KiB. A problem gives a notice once per session, never a crash. Without PyYAML, as under
+    a bare `python3`, a strict reader takes the shapes a card uses, so the narrowing still applies.
+  - **No role, no change.** With no role set the session context is byte-identical, which a test pins.
+  - New module `roles.py`. `vault._boundary` becomes the public `vault.repo_boundary`. The hook smoke
+    loads a role on Python 3.9.
+  - `patterns/fleet-coordination.md` gains **Role sessions**: the card template and its frontmatter,
+    ledger discipline (few active rows, a ranked next list, a self-check stamp, a size cap), recovery by
+    hub session id and cursor, "nobody waits silently", and the wake caveat (a hub message does not
+    start a turn, so a role re-arms its own wake-up every turn).
+  - An example card is in `docs/examples/roles/code-reviewer.md`.
+  - **Tier-1b with a role.** `dev/run_activation_evals.py --runner claude --env
+    AGENTIC_FORGE_ROLE=coordinator` seeds the fixture card `plugin/eval/fixtures/roles/coordinator.md`
+    into each workspace. It has not been run yet, and its scorer does not yet tell the main thread from
+    a subagent.
+
 ## [2026.11.22] - 2026-11-29
 
 Methods adapted from the MIT-licensed mattpocock/skills collection (ADR 0117; credited, our own wording): a
