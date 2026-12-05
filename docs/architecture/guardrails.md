@@ -276,8 +276,10 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   for a session started with `AGENTIC_FORGE_ROLE` (ADR 0118), prints instructions for the compaction
   summary on stdout, which Claude Code reads on exit 0 (at most 10,000 characters): do not copy the role
   card, the ledger or the `also_read` files, which are re-read from disk; keep the open work units,
-  this sitting's commitments and facts not yet on disk; carry no permission or consent forward as
-  standing. A card's `compact_keep` file follows, cut at 4,000 characters. No role, or a payload with
+  this sitting's commitments and facts not yet on disk; keep each user instruction or approval with
+  its scope, who gave it, where and its expiry, a one-action approval only while unused, and never
+  widen one. `consent_scope: sitting` in the card adds that approvals end with the sitting. A card's
+  `compact_keep` file follows, cut at 4,000 characters. No role, or a payload with
   an `agent_type`: nothing. Fails open, with any crash recorded and reported on stderr, never stdout.
 - **pre-router** (`UserPromptSubmit`, `pre_router.py`) — names the skill a prompt clearly
   matches, in the prompt's own `additionalContext`, so the model reads the suggestion at the

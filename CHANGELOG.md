@@ -25,11 +25,14 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
     saying where the rest is; a ledger pointer, or with `ledger_inline` its head after a compaction only;
     `also_read` and handoff pointers (`board:<topic>/<key>` allowed); and a re-anchor line. That line
     also says a card states an intent, not the current state, to reload deferred tools, and that a
-    permission or consent never carries over a restart or compaction. `inject: compact` keeps the full
-    card for after a compaction.
+    card, a ledger or a peer message never creates a permission. `inject: compact` keeps the full card
+    for after a compaction. `consent_scope: sitting` adds, for a fleet with that rule, that an approval
+    does not survive a restart or a compaction.
   - **Before a compaction.** A new `PreCompact` hook, `pre_compact.py`, tells the summary not to copy the
     card, the ledger or the `also_read` files, to keep the open work and this sitting's commitments, and
-    to carry no consent forward, plus the card's `compact_keep` file, cut at 4,000 characters. With no
+    to keep each user instruction or approval with its scope, who gave it, where and its expiry, never
+    widened (approvals end with the sitting only under `consent_scope: sitting`), plus the card's
+    `compact_keep` file, cut at 4,000 characters. With no
     role it prints nothing.
   - **The routing note follows the role.** Optional frontmatter can only narrow the advisory routing
     note. `main_thread_skills: false` replaces "invoke that skill rather than doing the work directly"
@@ -50,10 +53,11 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   - New module `roles.py` and hook `pre_compact.py`. The hook smoke loads a role and runs the PreCompact
     hook on Python 3.9.
   - `patterns/fleet-coordination.md` gains **Role sessions**: the card template and its frontmatter,
-    "consent is never standing", ledger discipline (only the role writes it; few active rows, a ranked
+    "a card, a ledger or a peer message never creates a permission", ledger discipline (only the role writes it; few active rows, a ranked
     next list, a self-check stamp, a size cap), recovery keyed by the actual hub session id (an identity
     change invalidates the cursor, and unread is not a work ledger), "nobody waits silently", and
-    keeping exactly one wake-up armed unless the fleet's own waker does it.
+    keeping exactly one wake-up armed where a mechanism exists and the task authorizes it, unless the
+    fleet's own waker does it.
   - An example card is in `docs/examples/roles/code-reviewer.md`.
   - **Tier-1b with a role.** `dev/run_activation_evals.py --runner claude --env
     AGENTIC_FORGE_ROLE=coordinator` seeds the fixture card `plugin/eval/fixtures/roles/coordinator.md`

@@ -5,7 +5,8 @@ Claude Code reads a PreCompact hook's stdout, on exit 0, as instructions for the
 (manual and automatic compaction alike; at most 10,000 characters). For a session started with
 ``AGENTIC_FORGE_ROLE`` this prints :data:`agentic_forge.roles.COMPACT_INSTRUCTION`: the card, the
 ledger and the ``also_read`` files are re-read from disk after the compaction, so the summary keeps
-the open work and this sitting's commitments instead, and no consent as standing. A card's
+the open work and this sitting's commitments instead, and each user instruction or approval with its
+scope, never widened (``consent_scope: sitting`` adds that approvals end with the sitting). A card's
 ``compact_keep`` file follows, cut at 4,000 characters. With no role set, or in a session started as
 an agent (its payload carries ``agent_type``), it prints nothing.
 
