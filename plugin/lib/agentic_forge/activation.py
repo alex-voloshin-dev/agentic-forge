@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agentic_forge import roles
 from agentic_forge.agent_eval import Runner
 from agentic_forge.gate import MAX_UNDETERMINED
 from agentic_forge.tier1_runner import SkillTrigger, load_triggers
@@ -160,7 +161,7 @@ def role_fixture(plugin_dir: Path, role: str) -> Path:
     """The fixture card for ``role``. Raises ``ValueError`` for a name that is not a role name and
     ``FileNotFoundError`` for one with no card, so a mistyped role fails before any session runs
     rather than measuring a session that only got a "no card" notice."""
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", role):
+    if not re.fullmatch(roles.ROLE_NAME_PATTERN, role):
         raise ValueError(f"not a role name: {role!r}")
     card = plugin_dir / FIXTURE_ROLES / f"{role}.md"
     if not card.is_file():

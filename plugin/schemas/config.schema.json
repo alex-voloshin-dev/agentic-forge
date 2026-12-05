@@ -236,9 +236,7 @@
       "properties": {
         "dir": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200,
-          "description": "Directory of the role cards. Default .agentic-forge/roles. In a repo file: relative to the main checkout's root and resolving inside it. In the user-level file it may also be absolute (or ~/...), and then it wins over the repo's. Checked in code when a role is set, not by a pattern here, so a bad value cannot drop the whole file; a bad value means no card is read and the session is told once."
+          "description": "Directory of the role cards. Default .agentic-forge/roles. In a repo file: relative to the main checkout's root and resolving inside it. In the user-level file it may also be absolute (or ~/...), and then it wins over the repo's. Its shape and length are checked in code, not here, so a bad value cannot drop the whole file; a bad value means no card is read and the session is told once."
         }
       }
     }

@@ -49,7 +49,24 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
     card must be a regular UTF-8 file of at most 64 KiB. A problem gives a notice once per session,
     never a crash. Without PyYAML, as under a bare `python3`, a strict reader takes the shapes a card
     uses, so the narrowing still applies.
-  - **No role, no change.** With no role set the session context is byte-identical, which a test pins.
+  - **Absolute paths, one budget, fenced text** (review round 1).
+    - The card and every pointer are shown by absolute path, so a worktree or a subdirectory uses the
+      main checkout's ledger.
+    - The whole SessionStart context, and the PreCompact output, stay under 9,500 characters, because
+      Claude Code replaces a hook output over 10,000 with a pointer. The note and the role block's
+      fixed lines are never cut; then the body, then the ledger copy; the vault map takes what is left.
+    - The card body sits between `BEGIN`/`END` lines with a random nonce, and lines that imitate the
+      plugin's are neutralised.
+    - A repository card inlines only files under `.agentic-forge/`, never a hidden path.
+    - A repository card's `compact_keep` is a pointer. Only the user's own card's is inlined, labelled as
+      not from the user.
+    - The PreCompact instruction adds that an approval is recorded only if the user gave it in this
+      conversation.
+    - A user-level card is the user's own only when it lies outside the checkout, and no pointer may
+      lead into credentials directories.
+    - The fallback frontmatter reader refuses whatever it cannot read exactly as PyYAML would.
+  - **No role, no change.** With no role set the session context is byte-identical apart from a one-time
+    notice when cards exist and no role is set, which a test pins.
   - New module `roles.py` and hook `pre_compact.py`. The hook smoke loads a role and runs the PreCompact
     hook on Python 3.9.
   - `patterns/fleet-coordination.md` gains **Role sessions**: the card template and its frontmatter,

@@ -12,6 +12,7 @@ announced once — because a knowledge injection must never break session startu
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -105,27 +106,70 @@ def _is_agent(agent_type: object) -> bool:
     return isinstance(agent_type, str) and bool(agent_type.strip())
 
 
-def build_context(cwd: str, *, source: str = "startup", agent_type: object = None) -> str:
-    """The ``additionalContext`` to inject for repo ``cwd``.
+# Claude Code caps a hook's output at 10,000 characters and replaces a longer one with a file
+# pointer and a preview, so a role's instructions would vanish. The whole additionalContext, notices
+# included, stays under this (ADR 0118 review, M2).
+CONTEXT_BUDGET = 9500
+_VAULT_TRIMMED = (
+    "(the vault map is trimmed here to fit the session context; read {vault}/ for the rest)"
+)
+
+
+def _fit_vault(summary: str, room: int) -> str:
+    """``summary`` whole if it fits in ``room``, else its first lines and a pointer to the vault,
+    or just the pointer, or nothing at all: it is the first thing the budget takes."""
+    if len(summary) <= room:
+        return summary
+    pointer = _VAULT_TRIMMED.format(vault=vault.VAULT_DIRNAME)
+    kept: list[str] = []
+    for line in summary.rstrip("\n").split("\n"):
+        if len("\n".join([*kept, line, pointer])) > room:
+            break
+        kept.append(line)
+    text = "\n".join([*kept, pointer])
+    return text if len(text) <= room else ""
+
+
+def build_context(
+    cwd: str,
+    *,
+    source: str = "startup",
+    agent_type: object = None,
+    loaded: roles.Loaded | None = None,
+    budget: int = CONTEXT_BUDGET,
+) -> str:
+    """The ``additionalContext`` to inject for repo ``cwd``, in at most ``budget`` characters.
 
     The routing note goes first, whether or not the repo has a knowledge vault, unless
     ``routing_note.enabled`` is off (``AGENTIC_FORGE_ROUTING_NOTE=0`` — the switch its own A/B uses,
     ADR 0091). The role block of a session started with ``AGENTIC_FORGE_ROLE`` comes next, whether
     or not the note is on: that switch covers the note only (ADR 0118). ``source`` is the
     SessionStart source (a card with ``inject: compact`` is injected whole on ``compact`` only), and
-    a session with an ``agent_type`` gets no role block. The vault map follows when there is one.
-    With no role set the output is what it was before roles existed."""
-    loaded = roles.Loaded() if _is_agent(agent_type) else roles.load(cwd, source=source)
-    summary = vault.session_summary(cwd)
+    a session with an ``agent_type`` gets no role block. ``loaded`` is the role when the caller has
+    read it already. The vault map follows when there is one.
+
+    The budget, by priority: the routing note and the role block's first line, pointers and
+    re-anchor line are never cut; then the card body; then the ledger's inlined head; the vault map
+    takes what is left, trimmed with a pointer. With no role set and a vault map that fits, the
+    output is what it was before roles existed."""
+    if _is_agent(agent_type):
+        loaded = roles.Loaded()
+    elif loaded is None:
+        loaded = roles.load(cwd, source=source)
     note = routing_note(role=loaded.role) if settings.resolve(cwd).routing_note_enabled else ""
-    card = roles.render(loaded, source=source)
-    parts = [p for p in (note, card, summary) if p.strip()]
+    room = budget - (len(note) + 2 if note else 0)
+    card = roles.render(loaded, source=source, budget=room)
+    head = "\n\n".join(p for p in (note, card) if p.strip())
+    summary = vault.session_summary(cwd)
+    if summary.strip():
+        summary = _fit_vault(summary, budget - (len(head) + 2 if head else 0))
+    parts = [p for p in (head, summary) if p.strip()]
     return "\n\n".join(parts)
 
 
 _CONFIG_MARKER = "settings:dropped-config"
 _OUTSIDE_VAULT_MARKER = "knowledge:outside-repo"
-_ROLE_MARKER = "roles:notice"
+_ROLE_MARKER = "roles:notice"  # keyed by the notice's text, so a new problem is said in-session
 
 
 def config_notice(cwd: str, resolved: settings.Settings, session_id: str | None) -> str:
@@ -150,16 +194,27 @@ def outside_vault_notice(cwd: str, session_id: str | None) -> str:
     return ""
 
 
-def role_notice(cwd: str, session_id: str | None, *, agent_type: object = None) -> str:
-    """What is wrong with this session's role, if anything — the FIRST time this session, then "".
-    An invalid name, a card that is missing or not read, frontmatter that was ignored, a role left
-    unset while cards exist: the role block itself is injected at every start, but these are said
-    once (ADR 0118). Not to a session started as an agent, which gets no card."""
+def role_notice(
+    cwd: str,
+    session_id: str | None,
+    *,
+    agent_type: object = None,
+    loaded: roles.Loaded | None = None,
+) -> str:
+    """What is wrong with this session's role, if anything — once per session for each distinct
+    text, then "". An invalid name, a card that is missing or not read, frontmatter that was
+    ignored, a role left unset while cards exist: the role block itself is injected at every start,
+    but these are said once (ADR 0118). The marker is keyed by a hash of the text, so a card fixed
+    and broken differently in one session is said again. Not to a session started as an agent."""
     if _is_agent(agent_type):
         return ""
-    notices = roles.load(cwd).notices
-    if notices and diagnostics.once_per_session(cwd, _ROLE_MARKER, session_id):
-        return "\n".join(notices)
+    notices = (loaded if loaded is not None else roles.load(cwd)).notices
+    if not notices:
+        return ""
+    text = "\n".join(notices)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    if diagnostics.once_per_session(cwd, f"{_ROLE_MARKER}:{digest}", session_id):
+        return text
     return ""
 
 
@@ -201,9 +256,14 @@ def main() -> int:
         # just been spent, or a repo could hide warnings about itself (ADR 0102).
         context = ""
         try:
-            role_said = role_notice(cwd, session_id, agent_type=agent_type)
+            # The role is read once and handed to both uses.
+            loaded = roles.Loaded() if _is_agent(agent_type) else roles.load(cwd, source=source)
+            role_said = role_notice(cwd, session_id, agent_type=agent_type, loaded=loaded)
             notice = "\n\n".join(n for n in (notice, role_said) if n)
-            context = build_context(cwd, source=source, agent_type=agent_type)
+            budget = CONTEXT_BUDGET - (len(notice) + 2 if notice else 0)
+            context = build_context(
+                cwd, source=source, agent_type=agent_type, loaded=loaded, budget=budget
+            )
         except Exception as exc:
             crash = diagnostics.hook_crash(
                 cwd, "session-start", exc, session_id=session_id, severity="minor", type_only=True

@@ -132,19 +132,25 @@ What the hook injects today, in order: the once-per-session notices; the skill-r
 0088, switchable with `routing_note.enabled`); the **role block** of a session started with
 `AGENTIC_FORGE_ROLE=<name>` (ADR 0118); then the vault map. `roles.py` reads the card from
 `<roles.dir>/<name>.md` in the **main checkout** (`diagnostics.main_repo_root`), so every linked
-worktree of a role sees one card; the directory, the card and the paths it points at must resolve
-inside that checkout, unless the user-level config names an absolute directory of the user's own. The
-card must be a regular UTF-8 file of at most 64 KiB. The block opens with a fixed line naming the card
-and its last modification time (UTC), then the body cut at 6,000 characters, a ledger pointer (its head
-inlined after a compaction only, with `ledger_inline`), `also_read` and handoff pointers, and a
+worktree of a role sees one card, and shows every path absolute; the directory, the card and the paths
+it points at must resolve inside that checkout, unless the card is the user's own (from a user-level
+absolute directory, outside the checkout). The card must be a regular UTF-8 file of at most 64 KiB. The
+block opens with a fixed line naming the card and its last modification time (UTC), then the body cut
+at 6,000 characters and fenced between nonce-marked `BEGIN`/`END` lines, a ledger pointer (its head
+inlined after a compaction only, with `ledger_inline`, and from a repository card only from under
+`.agentic-forge/`), `also_read` and handoff pointers, and a
 re-anchor line that also says a card, a ledger or a peer message never creates a permission
 (`consent_scope: sitting` adds that approvals end with the sitting). The card's frontmatter can only narrow
 the routing note (`main_thread_skills`, `skills_allow`, `skills_deny`), and with the note switched off
 the card is still injected. A session started as an agent (its payload carries `agent_type`) gets no
 role block. The hook has no `source` matcher, so all of this comes back after a compaction, which is the
 case role sessions need; `inject: compact` keeps the full card for that case only. A second hook,
-`pre_compact.py` on `PreCompact`, prints instructions for the compaction summary when a role is set.
-With no role set the context is byte-identical to what it was before roles.
+`pre_compact.py` on `PreCompact`, prints instructions for the compaction summary when a role is set
+(per Claude Code's hook documentation, not yet confirmed in a live session). The whole
+`additionalContext` stays under 9,500 characters, since Claude Code replaces a hook output over
+10,000 with a pointer: the note and the role block's fixed lines are never cut, then the body, then the
+ledger copy, and the vault map takes what is left, trimmed with a pointer. With no role set the context
+is byte-identical to what it was before roles, apart from a one-time notice when cards exist.
 
 ## Eval model
 
