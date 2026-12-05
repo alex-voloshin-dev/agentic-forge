@@ -28,8 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
 from agentic_forge import diagnostics, roles  # noqa: E402
 
-# Claude Code caps hook output at 10,000 characters; the instruction (about 1,000) plus a user's
-# compact_keep (at most 4,000 and its labels) stays well under this (ADR 0118 review, M2).
+# Claude Code caps hook output at 10,000 characters; this stays at 9,500 UTF-16 units, print's
+# newline included (ADR 0118, reviews 1-2). roles.compact_instructions leaves a block out whole.
 _LIMIT = 9500
 
 
@@ -38,8 +38,8 @@ def instructions(payload: dict[str, object]) -> str:
     agent_type = payload.get("agent_type")
     if isinstance(agent_type, str) and agent_type.strip():
         return ""
-    text = roles.compact_instructions(str(payload.get("cwd") or "."))
-    return text[:_LIMIT]
+    text = roles.compact_instructions(str(payload.get("cwd") or "."), budget=_LIMIT - 1)
+    return roles.clip_units(text, _LIMIT - 1)  # a last resort: the parts above already fit
 
 
 def main() -> int:

@@ -147,7 +147,7 @@ role block. The hook has no `source` matcher, so all of this comes back after a 
 case role sessions need; `inject: compact` keeps the full card for that case only. A second hook,
 `pre_compact.py` on `PreCompact`, prints instructions for the compaction summary when a role is set
 (per Claude Code's hook documentation, not yet confirmed in a live session). The whole
-`additionalContext` stays under 9,500 characters, since Claude Code replaces a hook output over
+`additionalContext` stays within 9,500 UTF-16 code units, since Claude Code replaces a hook output over
 10,000 with a pointer: the note and the role block's fixed lines are never cut, then the body, then the
 ledger copy, and the vault map takes what is left, trimmed with a pointer. With no role set the context
 is byte-identical to what it was before roles, apart from a one-time notice when cards exist.
