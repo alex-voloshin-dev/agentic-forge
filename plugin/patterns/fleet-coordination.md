@@ -186,16 +186,21 @@ raised for one feature, say) survives the compaction as given.
 ### Recovery after a compaction, a restart or a reconnect
 
 Key the cursor by the actual hub session id: keep that id in the ledger with the sequence number of the
-last message fully handled under it.
+last delivery you handled under it, on disk. Two crash points decide the procedure:
 
-- **Same id:** replay every message after the cursor.
-- **On an identity change the previous cursor is invalid.** Start from the unread messages (an
-  unread-only fetch, where the hub has one), reconcile durable commitments with the sessions that hold
-  their other side, and fetch the historical ids you need explicitly.
-- A hook may already have marked messages read, so unread is not a work ledger: what is still to do is
-  in your ledger, not in the hub's read flags.
-- **Advance the cursor only after handling** a message: answered, acted on, or recorded as declined.
-  Never on read.
+1. **A hook can mark an assignment read before a crash.** Unread alone then misses it, so unread is not
+   a work ledger: what is still to do is in your ledger, not in the hub's read flags.
+2. **A reply can be sent before the handoff or the cursor is saved.** A blind replay would then send it
+   twice.
+
+- **Same verified hub session:** replay every delivery after your durable handled cursor, read ones
+  included, and reconcile against replies you already sent before acting on any.
+- **New hub identity:** on an identity change the previous cursor is invalid. Keep the old (id, cursor)
+  pair, reconcile role ownership and open commitments, then read the new mailbox from its start (a new
+  mailbox begins empty; an unread-only first pass is fine where the hub offers one) and fetch older ids
+  explicitly when a commitment needs them.
+- **Advance the cursor only after recording what you did with each delivery:** answered, acted on, or
+  declined. Never on read.
 
 The profile cannot establish hub identity or grant permission. It does not replace the hub's own
 identity and subscription checks (a whoami, the subscriptions you hold).

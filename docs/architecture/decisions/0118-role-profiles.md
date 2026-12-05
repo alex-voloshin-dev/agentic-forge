@@ -321,6 +321,43 @@ round, so each fix closes a class rather than an instance, and refuses rather th
   versioned link, the YAML 1.1 booleans, the `handoff` cut, the PreCompact paragraph, the index row, and
   the vault pointer, now absolute.
 
+### Review round 3 (2026-12-05)
+
+The security engineer approved with minors; codex asked for one change. The owner allowed a fourth
+round, kept narrow:
+
+- **A link must not move a boundary** (codex major; security minor 1, the same root).
+  - **The gap.** The inline and containment checks resolved the allowlisted directories with `realpath`,
+    so a committed link moved them. `.agentic-forge/ledgers -> .` let `ledger_inline` read plugin state,
+    and `.agentic-forge -> <outside>` under an in-checkout user-level `roles.dir` let that directory
+    count as the user's own.
+  - **The fix.** The checks now compare against the literal `<checkout>/.agentic-forge/roles` and
+    `ledgers` (the checkout path is already real), never resolved. Every resolved repository pointer
+    must also stay inside the checkout.
+  - **Fail closed.** For a repository card, if anything from the checkout down to the roles directory is
+    a link, or `.agentic-forge`, `.agentic-forge/roles` or `.agentic-forge/ledgers` is, no card is read,
+    with a notice, as ADR 0102 does for state.
+  - **Trust.** A user-level directory is the user's own only if it is outside the checkout both as
+    written and as resolved; one written inside it counts as the repository's, links checked.
+- **`handoff` is a pointer** (security minor 2): a `board:<topic>/<key>` key or a file pointer checked
+  like every other one. Free text, which would sit outside the fence, is refused with a notice.
+- **The Tier-1b role run checks what it would measure** (codex minor). Its sessions inherit HOME, and so
+  the operator's user-level `roles.dir`, which wins. HOME cannot be swapped for them, because the CLI
+  keeps its login there. So the runner builds a workspace first and stops, before any session, unless
+  the role resolves to the seeded fixture card.
+- **Recovery wording** (an Origin25 role window, #470), in `patterns/fleet-coordination.md`. It names the
+  two crash points the procedure covers.
+  - A hook can mark an assignment read before a crash, so unread alone misses it.
+  - A reply can be sent before the handoff or the cursor is saved, so a blind replay would send it
+    twice.
+  - Same verified hub session: replay every delivery after the durable handled cursor, read ones
+    included, and reconcile against replies already sent.
+  - New identity: keep the old (id, cursor) pair, reconcile role ownership and open commitments, read
+    the new mailbox from its start, and fetch older ids explicitly when needed.
+  - The cursor advances only after recording what was done with each delivery. This keeps the
+    kommutator maintainer's guidance (identity change invalidates the cursor; unread is not a work
+    ledger).
+
 ## Implementation (2026-12-05, revised after the field review)
 
 `plugin/lib/agentic_forge/roles.py` reads and renders; `plugin/hooks/scripts/session_start.py` and
@@ -337,8 +374,8 @@ round, so each fix closes a class rather than an instance, and refuses rather th
   `False`/`FALSE` (*not* YAML 1.1's `yes`/`on`: review rounds 1 and 2), quotes and `#` comments.
   Anything else is reported as unread, never guessed. Tests hold both readers to the documented cards.
 - **Caps.** A card file of more than 64 KiB is not read at all. The body is cut at 6,000 characters.
-  `handoff` is one line of at most 200 printable characters, refused otherwise (*review round 2*; it was
-  cut). A path value is at most 200 characters in `[A-Za-z0-9._/@+-]` (review round 2). `ledger_inline` is at
+  `handoff` is a board key or a file pointer, refused otherwise (*review rounds 2 and 3*; it was
+  cut free text). A path value is at most 200 characters in `[A-Za-z0-9._/@+-]` (review round 2). `ledger_inline` is at
   most 12,000 and `compact_keep` at most 4,000 characters. Control and bidi characters are dropped from
   everything injected.
 - **Notices.** Each is said once per session through `diagnostics.once_per_session`: an invalid name or
