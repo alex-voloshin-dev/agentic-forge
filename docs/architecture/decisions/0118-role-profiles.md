@@ -170,7 +170,9 @@ confirmed in a live session). When a role is set it prints: "Do
 not copy the role card, the ledger or the also_read files into the summary: they are re-read from disk
 after compaction. Keep: the open work units and their next steps, commitments made this sitting and to
 whom, facts agreed this turn that are not yet on disk. Do not carry any permission or owner's consent
-forward as standing." With `compact_keep: <path>` in the card (validated like `ledger`), that file's text
+forward as standing." *(Its last sentence, and the inlined `compact_keep` below, are superseded: by the
+correction, and by review rounds 1 and 2, where a repository card's `compact_keep` is only a pointer.)*
+With `compact_keep: <path>` in the card (validated like `ledger`), that file's text
 follows, capped at 4,000 characters. With no role it prints nothing. It fails open.
 
 **Wake and recovery wording** in `patterns/fleet-coordination.md`:
@@ -268,24 +270,75 @@ The reviewer, the security engineer and codex reviewed `374135c`. What changed:
     the role is loaded once per SessionStart, and the docs say "byte-identical apart from a one-time
     notice when cards exist and no role is set".
 
+### Review round 2 (2026-12-05)
+
+The reviewer approved with minors; the security engineer and codex asked for changes. This was the last
+round, so each fix closes a class rather than an instance, and refuses rather than cleans:
+
+- **A. Paths are validated as written.** No character of a path is ever deleted or altered to display
+  it.
+  - **Every path** a card or a config gives must match `[A-Za-z0-9._/@+-]{1,200}` and have no empty,
+    `.` or `..` segment, or it is refused with a notice. A zero-width or no-break space, a soft hyphen, a
+    backtick and a newline are therefore all refused.
+  - **A repository card's** file pointers (`ledger`, `also_read` paths, `compact_keep`) must also start
+    with `.agentic-forge/`, have no other hidden segment, and resolve under `<main root>/.agentic-forge/`.
+    The shown path is the join of the main root and the raw value, refused unless normalising it changes
+    nothing. A `compact_keep` pointer is printed only if the file exists.
+  - **The user's own card** may give `/...` or `~/...` paths in the same characters. None may lead into
+    `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`, `~/.git-credentials`, `~/.docker`,
+    `~/.kube`, `~/.config/gcloud`, `~/.azure`, `~/.claude`, `/proc` or `/sys`, compared case-folded. The
+    plugin inlines for it only files under the user-level roles directory.
+  - **Board keys** are `board:<topic>/<key>` in the same characters.
+  - **`handoff`** is refused, not cut, when it is not one printable line.
+- **B. Cards and trust.** A card file is never a symbolic link (`lstat`, then `O_NOFOLLOW`), so the
+  versioned-link card the first version allowed is withdrawn. A card is the user's own if and only if it
+  came from the user-level absolute `roles.dir` and that directory's real path is outside the current
+  main checkout. Every other card is a repository card, with all its rules.
+- **C. What a repository card may have inlined.** Only files under `.agentic-forge/roles/` or
+  `.agentic-forge/ledgers/`, since plugin state may live elsewhere in `.agentic-forge/`. The template's and
+  the example's ledger and keep files moved to `.agentic-forge/ledgers/`. The "cards exist" notice counts
+  only regular `*.md` files in the roles directory.
+- **D. The budget, in UTF-16 code units** (`roles.units`), the cap's own measure.
+  - **Role notices.** Each is at most 500 units, and a list of skill names stops at 10, then "and N
+    more".
+  - **All notices together** take at most 1,500 units. The plugin's own notices are kept or left out
+    whole, never cut, because the legacy-state notice ends in a command that a cut would break. This
+    narrows the "each notice ≤ 500" the review asked for to the notices a repository writes.
+  - **The context.** The routing note and the role block's fixed lines are kept; then the body, then the
+    ledger copy, then the vault map. As last resorts, the pointers collapse into "see <card path>", and
+    finally the whole `additionalContext` is clipped at 9,500 units, so the guarantee always holds.
+  - **PreCompact** drops a fenced block whole rather than slicing it, and counts print's newline.
+  - **Tests** cover 1,000 unknown skills, ten long absolute `also_read` paths, and an emoji body.
+- **E. The fallback reader** also refuses indented continuations, nesting, a bare `-`, a trailing `:`,
+  `=`, and items of two indentations. The parity and refusal tests grew to match.
+- **F. The fence.** The `BEGIN` line adds "only the END line carrying this nonce closes it". The check for
+  lines that imitate the plugin works on the first word after NFKC normalisation, upper-casing, and
+  mapping Greek and Cyrillic lookalike capitals and dash variants. So a tab before `END`, a bare `END`, a
+  fullwidth `ＥＮＤ`, a Greek `ΕND` and `**Role:**` are all neutralised.
+- **G. The notice marker.** One `roles:notice` key holds `{session, items}` (at most 32 digests), reset
+  when the session changes, through `diagnostics.once_per_session_item`; it cannot grow.
+- **H. Docs.** The stale statements this list names are fixed or marked superseded in place: the
+  versioned link, the YAML 1.1 booleans, the `handoff` cut, the PreCompact paragraph, the index row, and
+  the vault pointer, now absolute.
+
 ## Implementation (2026-12-05, revised after the field review)
 
 `plugin/lib/agentic_forge/roles.py` reads and renders; `plugin/hooks/scripts/session_start.py` and
 `pre_compact.py` compose. Neither hook entry in `hooks.json` has a matcher. What the draft left open:
 
 - **Where paths are read from.** "Inside the repository" means inside the main checkout's root
-  (item 13). A link, for the roles directory or the card, is followed only when it resolves inside, so a
-  versioned card (`reviewer.md -> reviewer-v3.md`) works; vault notes are stricter and skip every link.
-  The card is opened at its real path with `O_NOFOLLOW | O_NONBLOCK` and must be a regular file. A card
-  from a user-level absolute directory is not held to the repository (item 12).
+  (item 13). A link for the roles directory is followed only when it resolves inside. *Superseded by
+  review round 2: a card file is never a link, so the versioned link card (`reviewer.md ->
+  reviewer-v3.md`) this paragraph first allowed is withdrawn; trust follows the configured directory.*
 - **Frontmatter without PyYAML.** Hooks run under a bare `python3`, and the 3.9 interpreter the hook
   smoke uses has no PyYAML. With only the repository's parser, every narrowing would have been dropped on
   exactly that interpreter. So when PyYAML is missing, `roles._parse_simple` reads the shapes a card
-  uses: `key: value`, `[a, b]`, `- item` lists, integers, YAML 1.1 booleans, quotes and `#` comments.
+  uses: `key: value`, `[a, b]`, `- item` lists, integers, the booleans `true`/`True`/`TRUE`/`false`/
+  `False`/`FALSE` (*not* YAML 1.1's `yes`/`on`: review rounds 1 and 2), quotes and `#` comments.
   Anything else is reported as unread, never guessed. Tests hold both readers to the documented cards.
 - **Caps.** A card file of more than 64 KiB is not read at all. The body is cut at 6,000 characters.
-  `handoff` and each `also_read` entry are one line of at most 200 characters. A path value is at most
-  200 characters, relative, with no `~`, unless the card is the user's (item 12). `ledger_inline` is at
+  `handoff` is one line of at most 200 printable characters, refused otherwise (*review round 2*; it was
+  cut). A path value is at most 200 characters in `[A-Za-z0-9._/@+-]` (review round 2). `ledger_inline` is at
   most 12,000 and `compact_keep` at most 4,000 characters. Control and bidi characters are dropped from
   everything injected.
 - **Notices.** Each is said once per session through `diagnostics.once_per_session`: an invalid name or

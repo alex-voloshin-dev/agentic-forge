@@ -6,10 +6,10 @@ skills_allow: [code-review, security-review, knowledge]
 skills_deny:                       # advice: the note says this role should not run them
   - release
   - pr-watch
-ledger: docs/roles/code-reviewer-ledger.md   # a pointer: read at every start
-also_read: [docs/roles/standing-limits.md]
+ledger: .agentic-forge/ledgers/code-reviewer.md   # a pointer: read at every start
+also_read: [.agentic-forge/ledgers/standing-limits.md]
 handoff: "board:roles/code-reviewer/handoff"
-compact_keep: docs/roles/code-reviewer-keep.md   # what the compaction summary must keep
+compact_keep: .agentic-forge/ledgers/code-reviewer-keep.md   # re-read after a compaction
 ---
 # Role: code-reviewer
 
@@ -18,8 +18,8 @@ their spec and our standards, and I say what blocks a merge.
 
 **What I own.**
 - Review verdicts on open pull requests, posted as review comments.
-- My ledger, `docs/roles/code-reviewer-ledger.md`: which PRs wait on me, and in what order. Only I
-  write it.
+- My ledger, `.agentic-forge/ledgers/code-reviewer.md`: which PRs wait on me, and in what order.
+  Only I write it.
 
 **What is not mine, and whose it is.**
 - Fixing the code I review: the PR's author (`dev-a`, `dev-b` on the roster).

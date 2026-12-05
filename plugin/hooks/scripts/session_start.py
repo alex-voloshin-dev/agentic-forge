@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -108,26 +109,47 @@ def _is_agent(agent_type: object) -> bool:
 
 # Claude Code caps a hook's output at 10,000 characters and replaces a longer one with a file
 # pointer and a preview, so a role's instructions would vanish. The whole additionalContext, notices
-# included, stays under this (ADR 0118 review, M2).
+# included, stays under this many UTF-16 code units, the cap's own measure (ADR 0118, reviews 1-2).
 CONTEXT_BUDGET = 9500
+NOTICES_BUDGET = 1500  # all notices together; each is at most roles.MAX_NOTICE_UNITS
 _VAULT_TRIMMED = (
     "(the vault map is trimmed here to fit the session context; read {vault}/ for the rest)"
 )
 
 
-def _fit_vault(summary: str, room: int) -> str:
-    """``summary`` whole if it fits in ``room``, else its first lines and a pointer to the vault,
-    or just the pointer, or nothing at all: it is the first thing the budget takes."""
-    if len(summary) <= room:
+def _fit_vault(summary: str, room: int, cwd: str = ".") -> str:
+    """``summary`` whole if it fits in ``room`` units, else its first lines and a pointer to the
+    vault's absolute path, or just the pointer, or nothing: the first thing the budget takes."""
+    if roles.units(summary) <= room:
         return summary
-    pointer = _VAULT_TRIMMED.format(vault=vault.VAULT_DIRNAME)
+    pointer = _VAULT_TRIMMED.format(vault=os.path.abspath(vault.vault_path(cwd)))
     kept: list[str] = []
     for line in summary.rstrip("\n").split("\n"):
-        if len("\n".join([*kept, line, pointer])) > room:
+        if roles.units("\n".join([*kept, line, pointer])) > room:
             break
         kept.append(line)
     text = "\n".join([*kept, pointer])
-    return text if len(text) <= room else ""
+    return text if roles.units(text) <= room else ""
+
+
+def bounded_notices(notices: list[str]) -> str:
+    """The notices joined, at most :data:`NOTICES_BUDGET` units, the ones that do not fit counted
+    in a last line. A role notice is already cut at ``roles.MAX_NOTICE_UNITS`` (its text comes from
+    the repository); the plugin's own are kept or left out whole, since one may end in a command to
+    run, which a cut would break. Only a first notice longer than the whole budget is cut."""
+    present = [n for n in notices if n]
+    kept: list[str] = []
+    for index, notice in enumerate(present):
+        rest = len(present) - index
+        tail = f"agentic-forge: … and {rest} more notice{'s' if rest > 1 else ''}"
+        if roles.units("\n\n".join([*kept, notice])) <= NOTICES_BUDGET - roles.units(tail) - 2:
+            kept.append(notice)
+        elif not kept:
+            kept.append(roles.clip_units(notice, NOTICES_BUDGET - roles.units(tail) - 2))
+        else:
+            kept.append(tail)
+            break
+    return "\n\n".join(kept)
 
 
 def build_context(
@@ -157,19 +179,21 @@ def build_context(
     elif loaded is None:
         loaded = roles.load(cwd, source=source)
     note = routing_note(role=loaded.role) if settings.resolve(cwd).routing_note_enabled else ""
-    room = budget - (len(note) + 2 if note else 0)
+    room = budget - (roles.units(note) + 2 if note else 0)
     card = roles.render(loaded, source=source, budget=room)
     head = "\n\n".join(p for p in (note, card) if p.strip())
     summary = vault.session_summary(cwd)
     if summary.strip():
-        summary = _fit_vault(summary, budget - (len(head) + 2 if head else 0))
-    parts = [p for p in (head, summary) if p.strip()]
-    return "\n\n".join(parts)
+        summary = _fit_vault(summary, budget - (roles.units(head) + 2 if head else 0), cwd)
+    context = "\n\n".join(p for p in (head, summary) if p.strip())
+    # The last resort, for what no card can reach (a checkout path thousands of characters long):
+    # the budget holds whatever the parts above did.
+    return roles.clip_units(context, max(0, budget))
 
 
 _CONFIG_MARKER = "settings:dropped-config"
 _OUTSIDE_VAULT_MARKER = "knowledge:outside-repo"
-_ROLE_MARKER = "roles:notice"  # keyed by the notice's text, so a new problem is said in-session
+_ROLE_MARKER = "roles:notice"  # {session, items: [digest of each notice text said]}
 
 
 def config_notice(cwd: str, resolved: settings.Settings, session_id: str | None) -> str:
@@ -213,7 +237,8 @@ def role_notice(
         return ""
     text = "\n".join(notices)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-    if diagnostics.once_per_session(cwd, f"{_ROLE_MARKER}:{digest}", session_id):
+    # One entry under one key, reset when the session changes: it cannot grow (review round 2, G).
+    if diagnostics.once_per_session_item(cwd, _ROLE_MARKER, session_id, digest):
         return text
     return ""
 
@@ -251,16 +276,16 @@ def main() -> int:
             config_notice(cwd, limits, session_id),
             outside_vault_notice(cwd, session_id),
         ]
-        notice = "\n\n".join(n for n in notices if n)
         # Separately: its failure must not throw away notices whose once-per-session marker has
         # just been spent, or a repo could hide warnings about itself (ADR 0102).
         context = ""
+        notice = bounded_notices(notices)
         try:
             # The role is read once and handed to both uses.
             loaded = roles.Loaded() if _is_agent(agent_type) else roles.load(cwd, source=source)
-            role_said = role_notice(cwd, session_id, agent_type=agent_type, loaded=loaded)
-            notice = "\n\n".join(n for n in (notice, role_said) if n)
-            budget = CONTEXT_BUDGET - (len(notice) + 2 if notice else 0)
+            notices.append(role_notice(cwd, session_id, agent_type=agent_type, loaded=loaded))
+            notice = bounded_notices(notices)
+            budget = CONTEXT_BUDGET - (roles.units(notice) + 2 if notice else 0)
             context = build_context(
                 cwd, source=source, agent_type=agent_type, loaded=loaded, budget=budget
             )
@@ -268,9 +293,10 @@ def main() -> int:
             crash = diagnostics.hook_crash(
                 cwd, "session-start", exc, session_id=session_id, severity="minor", type_only=True
             )
-            notice = "\n\n".join(n for n in (notice, crash.get("systemMessage", "")) if n)
+            notice = bounded_notices([*notices, crash.get("systemMessage", "")])
         if notice:
             context = f"{notice}\n\n{context}" if context.strip() else notice
+        context = roles.clip_units(context, CONTEXT_BUDGET)  # the guarantee, whatever came before
         if context.strip():
             output: dict[str, object] = {
                 "hookSpecificOutput": {

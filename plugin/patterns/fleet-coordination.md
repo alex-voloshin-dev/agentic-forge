@@ -118,8 +118,9 @@ unless you clear it (`AGENTIC_FORGE_ROLE=`).
 `.agentic-forge/roles/<name>.md`, read from the main checkout so every worktree of the role sees the
 same one (`roles.dir` moves the directory; the user-level config may put it outside the repository).
 Every path the session is shown is absolute, so a session in a worktree or a subdirectory reads and
-writes the same ledger. Keep the card short: 2 to 5 KB is plenty, only the first 6,000 characters of
-the body are injected, and the whole session context stays under 9,500 characters.
+writes the same ledger. Write paths in letters, digits and `._/@+-` only: anything else is refused,
+never cleaned. Keep the card short: 2 to 5 KB is plenty, only the first 6,000 characters of the body
+are injected, and the whole session context stays within 9,500 UTF-16 code units.
 
 ```markdown
 ---
@@ -127,11 +128,11 @@ main_thread_skills: false      # skills run in a subagent, never in this window'
 skills_allow: [code-review]    # the routing note names only these skills
 skills_deny: [release]         # advice: the note adds "this role should not run: ..."
 inject: always                 # or compact: the whole card only after a compaction
-ledger: .agentic-forge/roles/reviewer-ledger.md   # a pointer, read at every start
+ledger: .agentic-forge/ledgers/reviewer.md   # a pointer, read at every start
 ledger_inline: 3000            # after a compaction, inline its first 3,000 characters
-also_read: [docs/roles/standing-limits.md, 'board:fleet/standing-limits']
+also_read: [.agentic-forge/ledgers/standing-limits.md, 'board:fleet/standing-limits']
 handoff: board:roles/reviewer/handoff   # where the latest handoff is: a pointer, never read
-compact_keep: .agentic-forge/roles/reviewer-keep.md   # re-read after a compaction
+compact_keep: .agentic-forge/ledgers/reviewer-keep.md   # re-read after a compaction
 consent_scope: sitting         # only if your fleet's rule is that approvals end with the sitting
 ---
 # Role: <name>
@@ -153,12 +154,14 @@ permissions, not in the card. Write a hard rule with its origin, so a later read
 decision from a habit and knows whom to ask before changing it. A card states an intent, not the
 current state: check it against a live artifact before acting on it.
 
-What the plugin reads for a card it found in the repository is the repository's text, and is treated
-so. The body is fenced between `BEGIN` and `END` lines with a random nonce. Only files under
-`.agentic-forge/` are ever inlined (`ledger_inline`), never a hidden path such as `.git` or `.env`. A
-`compact_keep` file is only pointed at, since in the compaction instructions it would read as an
-instruction. A card in your own user-level directory outside the checkout may point anywhere but at
-credentials, and its `compact_keep` is inlined, labelled as not from the user.
+A card found through the repository is the repository's text, and is treated so. The card file is
+never a link, and its body is fenced between `BEGIN` and `END` lines with a random nonce. Its file
+pointers must lie under `.agentic-forge/`, and only files under `.agentic-forge/roles/` or
+`.agentic-forge/ledgers/` are ever read into the session (`ledger_inline`). Its `compact_keep` is only
+pointed at, since in the compaction instructions it would read as an instruction. A card is your own
+only when your user-level `roles.dir` names a directory outside the checkout. Such a card may point
+anywhere but at credentials, and files under that directory may be read in, labelled as not from the
+user.
 
 A user's instruction or approval keeps its own scope across a compaction: the summary keeps who gave
 it, where, for what and until when, and a one-action approval only while it is unused; nothing widens

@@ -42,6 +42,7 @@ __all__ = [
     "write_state",
     "append_state",
     "once_per_session",
+    "once_per_session_item",
     "hook_notice",
     "hook_crash_notice",
     "hook_crash",
@@ -263,6 +264,46 @@ def once_per_session(
     a checkout has made unwritable must not become a line on every tool call."""
     if not session_id:
         return False
+    seen, path, anchor = _notices(cwd)
+    if seen.get(marker) == session_id:
+        return False
+    seen[marker] = session_id
+    try:
+        state_io.write_text(path, json.dumps(seen), anchor=anchor)
+    except OSError:
+        return if_unsaved
+    return True
+
+
+def once_per_session_item(
+    cwd: Path | str, marker: str, session_id: str | None, item: str, *, limit: int = 32
+) -> bool:
+    """True the FIRST time ``item`` comes up under ``marker`` in ``session_id``: for a notice whose
+    text can change within a session, which should be said again when it does (ADR 0118).
+
+    ``marker`` holds one ``{"session": ..., "items": [...]}`` entry, reset when the session changes
+    and holding at most ``limit`` items, so it stays small however many texts come and go. Never
+    raises; an entry it cannot save shows the notice again, as :func:`once_per_session` does."""
+    if not session_id:
+        return False
+    seen, path, anchor = _notices(cwd)
+    entry = seen.get(marker)
+    items: list[Any] = []
+    if isinstance(entry, dict) and entry.get("session") == session_id:
+        stored = entry.get("items")
+        items = [i for i in stored if isinstance(i, str)] if isinstance(stored, list) else []
+    if item in items:
+        return False
+    seen[marker] = {"session": session_id, "items": [*items, item][-limit:]}
+    try:
+        state_io.write_text(path, json.dumps(seen), anchor=anchor)
+    except OSError:
+        return True
+    return True
+
+
+def _notices(cwd: Path | str) -> tuple[dict[str, Any], Path, Path]:
+    """The notices file's content (empty if absent or unreadable), its path, and its anchor."""
     state, anchor = _state_location(cwd)
     path = state / NOTICES_FILE
     seen: dict[str, Any] = {}
@@ -273,14 +314,7 @@ def once_per_session(
     # ValueError: bad JSON, or bytes that are not UTF-8. RecursionError: JSON nested too deeply.
     except (ValueError, RecursionError, OSError):
         seen = {}
-    if seen.get(marker) == session_id:
-        return False
-    seen[marker] = session_id
-    try:
-        state_io.write_text(path, json.dumps(seen), anchor=anchor)
-    except OSError:
-        return if_unsaved
-    return True
+    return seen, path, anchor
 
 
 HOOK_CRASH_MARKER = "hook-crash:"  # + component — the once-per-session key of the crash notice

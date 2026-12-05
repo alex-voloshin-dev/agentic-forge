@@ -102,7 +102,7 @@ confirmed in a live session): do not copy the card, keep the open work, and keep
 or approval with its scope, never widened. The card's optional frontmatter can narrow the routing note,
 for example `main_thread_skills: false` for a role that runs skills only in a subagent; it never grants a
 permission or a tool. Every worktree reads the main checkout's card, by absolute path, only the main
-session gets it, and the whole session context stays under 9,500 characters. Without a role nothing
+session gets it, and the whole session context stays within 9,500 UTF-16 code units. Without a role nothing
 changes but a one-time notice when cards exist. See
 [Role sessions](docs/configuration.md#role-sessions), the example
 [`docs/examples/roles/code-reviewer.md`](docs/examples/roles/code-reviewer.md) and ADR 0118.

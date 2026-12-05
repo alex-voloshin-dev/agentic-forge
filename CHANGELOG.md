@@ -44,20 +44,22 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   - **Only the main session.** A session whose payload carries an `agent_type` gets no role block. The
     `claude` processes the plugin starts (the PR watcher's fixer, the eval runners) no longer inherit
     `AGENTIC_FORGE_ROLE`, unless a harness sets it on purpose.
-  - **Read like the vault.** The roles directory, the card and its paths must resolve inside the
-    repository, unless the card is the user's own. A link is followed only when it resolves inside. The
-    card must be a regular UTF-8 file of at most 64 KiB. A problem gives a notice once per session,
-    never a crash. Without PyYAML, as under a bare `python3`, a strict reader takes the shapes a card
-    uses, so the narrowing still applies.
+  - **Read like the vault, and stricter.** The roles directory, the card and its paths must resolve
+    inside the repository, unless the card is the user's own. The card must be a regular UTF-8 file of at
+    most 64 KiB, and never a link. A problem gives a notice once per session, never a crash. Without
+    PyYAML, as under a bare `python3`, a strict reader takes the shapes a card uses, so the narrowing
+    still applies.
   - **Absolute paths, one budget, fenced text** (review round 1).
     - The card and every pointer are shown by absolute path, so a worktree or a subdirectory uses the
       main checkout's ledger.
-    - The whole SessionStart context, and the PreCompact output, stay under 9,500 characters, because
-      Claude Code replaces a hook output over 10,000 with a pointer. The note and the role block's
-      fixed lines are never cut; then the body, then the ledger copy; the vault map takes what is left.
+    - The whole SessionStart context, and the PreCompact output, stay within 9,500 UTF-16 code units,
+      because Claude Code replaces a hook output over 10,000 characters with a pointer. The note and the
+      role block's fixed lines are never cut; then the body, then the ledger copy; the vault map takes
+      what is left.
     - The card body sits between `BEGIN`/`END` lines with a random nonce, and lines that imitate the
       plugin's are neutralised.
-    - A repository card inlines only files under `.agentic-forge/`, never a hidden path.
+    - A repository card's file pointers lie under `.agentic-forge/`, and only files under
+      `.agentic-forge/roles/` or `.agentic-forge/ledgers/` are ever inlined.
     - A repository card's `compact_keep` is a pointer. Only the user's own card's is inlined, labelled as
       not from the user.
     - The PreCompact instruction adds that an approval is recorded only if the user gave it in this
@@ -65,6 +67,19 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
     - A user-level card is the user's own only when it lies outside the checkout, and no pointer may
       lead into credentials directories.
     - The fallback frontmatter reader refuses whatever it cannot read exactly as PyYAML would.
+  - **Closed by class** (review round 2).
+    - Paths are checked as written and refused, never cleaned: letters, digits and `._/@+-` only, no
+      `.` or `..` segment, shown as the exact join of the main root and the value. `handoff` is refused
+      rather than cut.
+    - A card is never a link. The first version's support for a versioned link card is withdrawn.
+    - Trust follows the configured user-level directory, not the card. The credentials denylist is
+      extended and compared case-folded.
+    - Every size is counted in UTF-16 code units. Notices are bounded (10 names, then "and N more"; 500
+      units for a role notice; 1,500 in all). The pointers collapse, and the context is clipped, as last
+      resorts, so the 9,500 limit always holds.
+    - The fallback reader refuses continuations, nesting, a bare `-`, a trailing `:` and `=`.
+    - The fence's lookalike check normalises (NFKC, upper case, Greek and Cyrillic lookalikes).
+    - The once-per-session role notice keeps one bounded entry per session.
   - **No role, no change.** With no role set the session context is byte-identical apart from a one-time
     notice when cards exist and no role is set, which a test pins.
   - New module `roles.py` and hook `pre_compact.py`. The hook smoke loads a role and runs the PreCompact
