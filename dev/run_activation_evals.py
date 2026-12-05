@@ -225,7 +225,28 @@ def _role_problem(plugin_dir: Path, role: str | None, empty_workdir: bool) -> st
         activation.role_fixture(plugin_dir, role)
     except (ValueError, FileNotFoundError) as exc:
         return str(exc)
-    return ""
+    return _seeded_card_selected(plugin_dir, role)
+
+
+def _seeded_card_selected(plugin_dir: Path, role: str) -> str:
+    """"" if, in a workspace as the run builds it, the role resolves to the seeded fixture card.
+
+    The sessions inherit this process's HOME, and so the operator's ~/.agentic-forge/config.json,
+    whose user-level ``roles.dir`` wins over the workspace's (ADR 0118). HOME cannot be swapped for
+    the sessions, since the CLI keeps its own login there, so the run is checked here instead and
+    refused if another card would be measured (ADR 0118, review round 3)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = activation.prepare_workspace(plugin_dir, Path(tmp), role=role)
+        loaded = roles.load(repo, env={roles.ROLE_ENV: role})
+        seeded = os.path.join(os.path.realpath(repo), ".agentic-forge", "roles", f"{role}.md")
+        if loaded.role is not None and loaded.role.card == seeded:
+            return ""
+        found = loaded.role.card if loaded.role is not None else "no card"
+        return (
+            f"AGENTIC_FORGE_ROLE={role} would load {found}, not the seeded fixture card: a "
+            "user-level roles.dir in ~/.agentic-forge/config.json takes precedence; unset it for "
+            "the run"
+        )
 
 
 def _print_why(reports: list[activation.ActivationReport]) -> None:

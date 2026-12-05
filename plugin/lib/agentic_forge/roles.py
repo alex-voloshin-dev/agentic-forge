@@ -56,7 +56,6 @@ __all__ = [
     "ROLE_NAME_PATTERN",
     "MAX_CARD_BYTES",
     "MAX_BODY_CHARS",
-    "MAX_LINE_CHARS",
     "MAX_LEDGER_INLINE",
     "MAX_KEEP_CHARS",
     "MAX_NOTICE_UNITS",
@@ -81,7 +80,6 @@ ROLE_NAME_PATTERN = "[a-z0-9][a-z0-9-]{0,39}"
 _ROLE_NAME = re.compile(ROLE_NAME_PATTERN)
 MAX_CARD_BYTES = 64 * 1024  # a card is 2-5 KB in the field; past this it is not read at all
 MAX_BODY_CHARS = 6000  # what is injected at every start and compaction (field review, item 6)
-MAX_LINE_CHARS = 200  # `handoff`
 MAX_LEDGER_INLINE = 12000  # the most `ledger_inline` may ask for
 MAX_KEEP_CHARS = 4000  # a user's own `compact_keep`, added to the pre-compact instruction
 MAX_NOTICE_UNITS = 500  # one notice, in UTF-16 code units
@@ -202,7 +200,7 @@ class Role:
     ledger_inline: int = 0
     ledger_head: str | None = None
     also_read: tuple[Pointer, ...] = ()
-    handoff: str | None = None
+    handoff: Pointer | None = None
     compact_keep: Pointer | None = None
     consent_scope: str | None = None  # "sitting", or None
 
@@ -335,29 +333,63 @@ class _Place:
     user_dir: str = ""
 
 
+def _link_below(boundary: str, path: str) -> str | None:
+    """The first component of ``path``, walking down from ``boundary``, that is a symbolic link, as
+    a path relative to ``boundary``; ``path`` itself if it is not lexically below ``boundary``; None
+    when neither. A missing component is not a link."""
+    relative = os.path.relpath(path, boundary)
+    if relative == os.curdir:
+        return None
+    if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+        return path
+    current = boundary
+    for part in relative.split(os.sep):
+        current = os.path.join(current, part)
+        if os.path.islink(current):
+            return os.path.relpath(current, boundary)
+    return None
+
+
+def _repository_links(boundary: str, directory: str) -> str | None:
+    """Why a repository card is not read, if a committed link could move what it may read: a link
+    at or below the main checkout on the way to the roles directory, or at ``.agentic-forge``,
+    ``.agentic-forge/roles`` or ``.agentic-forge/ledgers``. Fails closed, as ADR 0102 does for state
+    (review round 3)."""
+    fixed = [os.path.join(boundary, _STATE_DIR, d) for d in _INLINE_DIRS]
+    for path in (directory, *fixed):
+        link = _link_below(boundary, path)
+        if link is not None:
+            return f"{link} is a symbolic link or lies outside this checkout"
+    return None
+
+
 def _directory(cwd: Path | str) -> tuple[str, _Place] | str:
     """``(roles directory as shown, place)``, or why there is none. The user-level ``roles.dir``
-    wins: absolute, it makes its cards the user's own if its real path is outside this checkout;
-    relative, it is joined to the main root like the repository's (field review, items 12 and 13;
-    review round 2, B)."""
-    root = diagnostics.main_repo_root(cwd)
-    boundary = os.path.realpath(root)
+    wins: absolute, it makes its cards the user's own if the path, as written and resolved, is
+    outside this checkout; relative, it is joined to the main root like the repository's (field
+    review, items 12 and 13; review rounds 2 and 3). A repository card's directory, and the
+    directories its files come from, must be reached without a link (:func:`_repository_links`)."""
+    boundary = os.path.realpath(diagnostics.main_repo_root(cwd))
+    root = Path(boundary)
     resolved = settings.resolve(root)
     user = resolved.roles_dir_user
     if user is not None and user.startswith(("/", "~")):
-        absolute = _absolute(user)
-        if absolute is None:
+        directory = _absolute(user)
+        if directory is None:
             return _BAD_DIR
-        real = os.path.realpath(absolute)
-        if not _inside(real, boundary):
-            return absolute, _Place(root, boundary, users=True, user_dir=real)
-        return absolute, _Place(root, boundary, users=False)  # inside: the repository's text
-    relative = _relative(user if user is not None else resolved.roles_dir)
-    directory = _joined(root, relative) if relative is not None else None
-    if directory is None:
-        return _BAD_DIR
-    if not _inside(os.path.realpath(directory), boundary):
-        return _OUTSIDE_DIR
+        real = os.path.realpath(directory)
+        if not _inside(directory, boundary) and not _inside(real, boundary):
+            return directory, _Place(root, boundary, users=True, user_dir=real)
+    else:
+        relative = _relative(user if user is not None else resolved.roles_dir)
+        directory = _joined(root, relative) if relative is not None else None
+        if directory is None:
+            return _BAD_DIR
+        if not _inside(os.path.realpath(directory), boundary):
+            return _OUTSIDE_DIR
+    problem = _repository_links(boundary, directory)  # a repository card from here on
+    if problem is not None:
+        return problem
     return directory, _Place(root, boundary, users=False)
 
 
@@ -718,8 +750,9 @@ class _Fields:
         under the user-level roles directory (review round 2, A and C)."""
         if self.place.users:
             return _inside(real, self.place.user_dir)
+        # The literal places, never resolved: a committed link must not move them (review round 3).
         bases = (os.path.join(self.place.boundary, _STATE_DIR, d) for d in _INLINE_DIRS)
-        return any(_inside(real, os.path.realpath(base)) for base in bases)
+        return any(_inside(real, base) for base in bases)
 
     def compact_keep(self) -> Pointer | None:
         pointer = self.pointer("compact_keep")
@@ -786,8 +819,8 @@ class _Fields:
             return None
         real = os.path.realpath(joined)
         if not self.place.users:
-            state = os.path.realpath(os.path.join(self.place.boundary, _STATE_DIR))
-            if not _inside(real, state):
+            state = os.path.join(self.place.boundary, _STATE_DIR)  # literal: see _inlinable
+            if not _inside(real, self.place.boundary) or not _inside(real, state):
                 self.ignore(key, f"resolves outside {_STATE_DIR}/ in this repository")
                 return None
         folded = (joined.casefold(), real.casefold())
@@ -825,22 +858,12 @@ class _Fields:
         found = (self.resolve("also_read", entry, board=True) for entry in value[:_MAX_ALSO_READ])
         return tuple(pointer for pointer in found if pointer is not None)
 
-    def handoff(self) -> str | None:
-        """One line of at most :data:`MAX_LINE_CHARS` printable characters, as written; else
-        refused."""
+    def handoff(self) -> Pointer | None:
+        """Where the latest handoff is: a ``board:<topic>/<key>`` key or a file pointer, checked
+        like every other pointer. Free text is refused: it would sit outside the fence (review
+        round 3)."""
         value = self.front.get("handoff")
-        if value is None:
-            return None
-        if (
-            not isinstance(value, str)
-            or not value
-            or len(value) > MAX_LINE_CHARS
-            or not value.isprintable()
-        ):
-            why = f"is not one line of at most {MAX_LINE_CHARS} printable characters"
-            self.ignore("handoff", why)
-            return None
-        return value
+        return None if value is None else self.resolve("handoff", value, board=True)
 
 
 def _clean(text: str) -> str:
@@ -954,8 +977,10 @@ def render(
                 for p in role.also_read
             )
             lines.append(f"Also read: {shown}.")
-        if role.handoff:
-            lines.append(f"Handoff: {role.handoff}")
+        if role.handoff is not None:
+            missing = role.handoff.real is not None and not role.handoff.found
+            shown = f"Handoff: `{role.handoff.shown}`"
+            lines.append(shown + (" (not found)" if missing else "."))
         lines.append(role.reanchor)
         return "\n".join(lines)
 

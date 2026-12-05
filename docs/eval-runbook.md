@@ -564,7 +564,10 @@ AGENTIC_FORGE_ROLE=coordinator` seeds the fixture card `plugin/eval/fixtures/rol
 (`main_thread_skills: false`) at `.agentic-forge/roles/coordinator.md` in each fixture workspace, so
 every session starts with the role injected and the routing note telling it to run skills in a
 subagent. Another role needs its own card in that folder. A missing card, or `--empty-workdir`, stops
-the run before any session starts. It is a measurement, not a gate, until a baseline exists. Read it
+the run before any session starts. So does a role that would not resolve to the seeded card: the sessions
+inherit your HOME, so a user-level `roles.dir` in `~/.agentic-forge/config.json` would win over it (HOME
+is not swapped, since the CLI keeps its login there), and the runner checks a workspace first. It is a
+measurement, not a gate, until a baseline exists. Read it
 with care: the scorer counts a `Skill` call anywhere in the transcript and does not yet separate the
 main thread from a subagent, so it does not isolate "the main thread still invoked a skill". Without
 `AGENTIC_FORGE_ROLE` the stand is unchanged.

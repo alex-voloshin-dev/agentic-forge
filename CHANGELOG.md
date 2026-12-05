@@ -80,6 +80,15 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
     - The fallback reader refuses continuations, nesting, a bare `-`, a trailing `:` and `=`.
     - The fence's lookalike check normalises (NFKC, upper case, Greek and Cyrillic lookalikes).
     - The once-per-session role notice keeps one bounded entry per session.
+  - **No link moves a boundary** (review round 3).
+    - The inline and containment checks use the literal `.agentic-forge/roles` and `ledgers`, never
+      resolved.
+    - A repository card is not read if a link lies on the way to its roles directory or at
+      `.agentic-forge`, `.agentic-forge/roles` or `.agentic-forge/ledgers`.
+    - A user-level directory written inside the checkout is never the user's own.
+    - `handoff` takes only a board key or a file pointer.
+    - The Tier-1b role run stops unless the role resolves to the seeded fixture card.
+    - The fleet pattern's recovery steps name the two crash points they cover.
   - **No role, no change.** With no role set the session context is byte-identical apart from a one-time
     notice when cards exist and no role is set, which a test pins.
   - New module `roles.py` and hook `pre_compact.py`. The hook smoke loads a role and runs the PreCompact

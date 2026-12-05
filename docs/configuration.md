@@ -131,12 +131,16 @@ session in a worktree or a subdirectory reads and writes the same files.
 **main checkout**, not from the session's linked worktree, so every worktree of a role sees the same card.
 A repository's config can only point inside the repository. The user-level `~/.agentic-forge/config.json`
 may set `roles.dir` to an absolute (`/...` or `~/...`) directory, which then wins over the repository's.
-Trust follows the **configured directory**. If that user-level directory's real path is outside the current
-main checkout, its cards are **your own**, with the trust of your own hooks. Otherwise, as for every other
-card, they are **repository cards**. A user-level directory inside a repository therefore counts as that
-repository's text while you work in it, and gives its authors your trust in every other repository; keep
-it outside any checkout you do not write yourself. A card file is never a link: one that is a symbolic
-link is refused, wherever it points.
+Trust follows the **configured directory**. If that user-level directory is outside the current main
+checkout both as written and as resolved, its cards are **your own**, with the trust of your own hooks.
+Otherwise, as for every other card, they are **repository cards**. A user-level directory inside a
+repository therefore counts as that repository's text while you work in it, and gives its authors your
+trust in every other repository; keep it outside any checkout you do not write yourself. A card file is
+never a link: one that is a symbolic link is refused, wherever it points. For a repository card,
+nothing on the way from the checkout to its roles directory may be a link either, and neither may
+`.agentic-forge`, `.agentic-forge/roles` or `.agentic-forge/ledgers`. If one is, no card is read and the
+session is told why, because a committed link would otherwise move what the card may read (as ADR 0102
+does for plugin state).
 
 - **A repository card** may point only at files under `.agentic-forge/` in the main checkout, with no other
   hidden directory in the path, resolving there too. The plugin reads one into the session (`ledger_inline`)
@@ -167,7 +171,7 @@ link is refused, wherever it points.
    fenced the same way, after a compaction only, marked "a copy as of now; re-read the file before you
    write to it", from the places named above only.
 5. With `also_read`: `Also read: ...`, each path or board key, a missing file marked `(not found)`.
-6. With `handoff`: `Handoff: <text>`.
+6. With `handoff`: `` Handoff: `<board key or absolute path>`. `` (a missing file marked `(not found)`).
 7. The re-anchor line: "After a compaction, a restart or a change of work unit: re-read this card, your
    ledger and the latest handoff, compare them with a live artifact (the PR, the board key, the file)
    before you act, and write facts agreed this turn to disk before the turn ends. A card states an
@@ -230,7 +234,7 @@ that go with it (a ledger only the role writes, recovery after a restart, waking
 | `ledger: <path>` | A pointer, checked as above (a repository card's under `.agentic-forge/`, for example `.agentic-forge/ledgers/<name>.md`). Never read, unless `ledger_inline` asks. |
 | `ledger_inline: <chars>` | After a compaction only, copy the ledger's first characters in (at most 12,000), if they fit the budget: from `.agentic-forge/roles/` or `.agentic-forge/ledgers/` for a repository card, from your roles directory for your own. |
 | `also_read: [<path or board:topic/key>, ...]` | More pointers, such as a standing-limits file; each path is checked like `ledger`, a board key is written in the same characters. At most 10. |
-| `handoff: <text>` | Where the latest handoff is, such as `board:<topic>/<key>`: one line of at most 200 printable characters, never read. Anything else is refused, not cut. |
+| `handoff: <board key or path>` | Where the latest handoff is: a `board:<topic>/<key>` key or a file pointer checked like `ledger`, never read. Free text is refused, since it would sit outside the fence. |
 | `compact_keep: <path>` | What a compaction summary should keep, checked like `ledger`. A repository card's is only pointed at; your own card's text is inlined from under your roles directory, labelled, cut at 4,000 characters. |
 | `consent_scope: sitting` | The re-anchor line and the PreCompact instruction add "In this role an approval does not survive a restart or a compaction; ask again." Only `sitting` is accepted; anything else is ignored with a notice. |
 

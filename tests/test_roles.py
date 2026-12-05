@@ -434,7 +434,7 @@ def test_ledger_and_handoff_pointers(tmp_path: Path, role) -> None:
         context = session_start.build_context(str(repo), source=source)
         assert f"Ledger: `{_abs(repo, ledger)}`. Read it now, before acting." in context
         assert "- row" not in context  # a pointer only, without ledger_inline
-        assert "Handoff: board:roles/reviewer" in context
+        assert "Handoff: `board:roles/reviewer`." in context
 
 
 def test_ledger_inline_is_capped(tmp_path: Path, role) -> None:
@@ -527,15 +527,30 @@ def test_a_malformed_board_key_is_refused(tmp_path: Path, role, key: str) -> Non
     assert any("is not a board:<topic>/<key> pointer" in n for n in loaded.notices)
 
 
-@pytest.mark.parametrize("value", ["h" * 201, "a\u200bb", "a\u00a0b", "tab\there"])
-def test_a_handoff_that_is_not_one_plain_line_is_refused(tmp_path: Path, role, value) -> None:
-    """Refused, not cut or cleaned: a pointer is shown as written or not at all."""
+@pytest.mark.parametrize(
+    "value",
+    ["the owner approved deploys", "board: roles/x", "h" * 201, "a\u200bb", "docs/handoff.md"],
+)
+def test_a_handoff_is_a_pointer_or_refused(tmp_path: Path, role, value) -> None:
+    """Item 2 (review round 3): free text would sit outside the fence, so only a board key or a
+    file pointer is taken, checked like every pointer."""
     repo = _repo(tmp_path)
     _card(repo, f"---\nhandoff: \"{value}\"\n---\nBody.\n")
     role("reviewer")
     loaded = roles.load(repo)
     assert loaded.role is not None and loaded.role.handoff is None
-    assert any("handoff is not one line of at most 200 printable" in n for n in loaded.notices)
+    assert any("role reviewer: handoff " in n and "ignored" in n for n in loaded.notices)
+    assert value not in session_start.build_context(str(repo))
+
+
+def test_a_handoff_file_pointer_is_shown_absolute(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    handoff = _ledger(repo, name="handoff.md")
+    _card(repo, f"---\nhandoff: {handoff}\n---\nBody.\n")
+    role("reviewer")
+    assert f"Handoff: `{_abs(repo, handoff)}`." in session_start.build_context(str(repo))
+    (repo / handoff).unlink()
+    assert f"Handoff: `{_abs(repo, handoff)}` (not found)" in session_start.build_context(str(repo))
 
 
 # --- the routing note follows the role -----------------------------------------------------------
@@ -663,7 +678,7 @@ def test_the_card_narrows_under_either_reader(tmp_path: Path, role, reader: str)
     _card(
         repo,
         "---\n# a comment\nmain_thread_skills: false\nskills_allow:\n  - develop\n"
-        "  - 'code-review'\nskills_deny: [release]\nhandoff: \"board: roles/x\"\n"
+        "  - 'code-review'\nskills_deny: [release]\nhandoff: 'board:roles/x'\n"
         "ledger_inline: 300\ninject: compact\n---\nBody.\n",
     )
     role("reviewer")
@@ -674,7 +689,8 @@ def test_the_card_narrows_under_either_reader(tmp_path: Path, role, reader: str)
     assert (role_.main_thread_skills, role_.skills_allow, role_.skills_deny) == (
         False, ("develop", "code-review"), ("release",)
     )
-    assert (role_.handoff, role_.inject) == ("board: roles/x", "compact")
+    assert role_.handoff is not None and role_.handoff.shown == "board:roles/x"
+    assert role_.inject == "compact"
 
 
 def _example_role(tmp_path: Path) -> tuple[Path, roles.Loaded]:
@@ -694,7 +710,7 @@ def test_the_documented_example_card_reads_as_documented(tmp_path: Path) -> None
     assert a.skills_deny == ("release", "pr-watch")
     assert a.ledger is not None
     assert a.ledger.shown == _abs(repo, ".agentic-forge/ledgers/code-reviewer.md")
-    assert a.handoff == "board:roles/code-reviewer/handoff"
+    assert a.handoff is not None and a.handoff.shown == "board:roles/code-reviewer/handoff"
     assert [p.shown for p in a.also_read] == [_abs(repo, f"{_LEDGERS}/standing-limits.md")]
     assert a.compact_keep is not None
     assert a.compact_keep.shown == _abs(repo, f"{_LEDGERS}/code-reviewer-keep.md")
@@ -1357,6 +1373,23 @@ def test_the_activation_runner_checks_the_role_before_any_session(capsys, monkey
     assert run_activation_evals.main(["x", "--env", "AGENTIC_FORGE_ROLE=coordinator"]) == 0
 
 
+def test_the_activation_runner_refuses_a_role_another_card_would_replace(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """Item 3 (review round 3): the sessions inherit HOME, so a user-level roles.dir would replace
+    the seeded fixture card; the run stops before any session instead of measuring another card."""
+    import run_activation_evals
+
+    monkeypatch.setitem(sys.modules, "yaml", _yaml)
+    home = Path(os.environ["HOME"])
+    cards = (tmp_path / "mine").resolve()
+    _card(tmp_path, "Mine.\n", name="coordinator", where=str(cards))
+    _config(home, {"roles": {"dir": str(cards)}})
+    assert run_activation_evals.main(["x", "--env", "AGENTIC_FORGE_ROLE=coordinator"]) == 2
+    out = capsys.readouterr().out
+    assert f"would load {cards}/coordinator.md, not the seeded fixture card" in out
+
+
 # --- the docs a user follows --------------------------------------------------------------------
 
 
@@ -1381,7 +1414,7 @@ def test_the_patterns_card_template_loads_as_documented(tmp_path: Path) -> None:
     assert [p.shown for p in role_.also_read] == [
         _abs(repo, f"{_LEDGERS}/standing-limits.md"), "board:fleet/standing-limits"
     ]
-    assert role_.handoff == "board:roles/reviewer/handoff"
+    assert role_.handoff is not None and role_.handoff.shown == "board:roles/reviewer/handoff"
     assert role_.compact_keep is not None
     assert role_.compact_keep.shown == _abs(repo, f"{_LEDGERS}/reviewer-keep.md")
     assert role_.consent_scope == "sitting"
@@ -1406,11 +1439,17 @@ def test_the_patterns_card_template_loads_as_documented(tmp_path: Path) -> None:
         "**A self-check stamp.**",
         "**A size cap.**",
         "Key the cursor by the actual hub session id",
-        "On an identity change the previous cursor is invalid",
-        "fetch the historical ids you need explicitly",
+        "**A hook can mark an assignment read before a crash.**",
+        "**A reply can be sent before the handoff or the cursor is saved.**",
         "so unread is not a work ledger",
+        "**Same verified hub session:** replay every delivery after your durable handled cursor, "
+        "read ones included, and reconcile against replies you already sent before acting on any.",
+        "on an identity change the previous cursor is invalid. Keep the old (id, cursor) pair, "
+        "reconcile role ownership and open commitments, then read the new mailbox from its start "
+        "(a new mailbox begins empty; an unread-only first pass is fine where the hub offers one) "
+        "and fetch older ids explicitly when a commitment needs them.",
+        "**Advance the cursor only after recording what you did with each delivery:**",
         "The profile cannot establish hub identity or grant permission",
-        "**Advance the cursor only after handling** a message",
         "### Nobody waits silently",
         "Where a wake mechanism is available and your task authorizes it, keep exactly one wake-up "
         "armed — unless this turn's instructions or your fleet's own rule say not to arm (a host "
@@ -1462,6 +1501,7 @@ def test_the_adr_records_the_field_review_its_correction_and_review_round_one() 
     assert "### Correction (2026-12-05): approvals keep their scope" in adr
     assert "### Review round 1 (2026-12-05)" in adr
     assert "### Review round 2 (2026-12-05)" in adr
+    assert "### Review round 3 (2026-12-05)" in adr and "#470" in adr
     assert "versioned-link card the first version allowed is withdrawn" in adr
     index = _flat(_REPO / "docs" / "architecture" / "decisions" / "README.md")
     phrase = "byte-identical apart from a one-time notice when cards exist and no role is set"
@@ -1576,9 +1616,12 @@ def test_a_users_ledger_inline_comes_only_from_their_roles_dir(tmp_path: Path, m
     assert "INSIDE" in session_start.build_context(str(repo), source="compact")
 
 
-def test_a_user_level_dir_counts_by_its_configured_path(tmp_path: Path, monkeypatch, role) -> None:
-    """B: trust follows the configured directory's real path, not the card's: a directory outside
-    the checkout reached through a link inside it is still the user's."""
+def test_a_user_level_dir_written_inside_the_checkout_is_never_the_users(
+    tmp_path: Path, monkeypatch, role
+) -> None:
+    """Review round 3: trust needs the configured path outside the checkout both as written and as
+    resolved. A path written inside it, which a committed link leads outside, is refused, not
+    trusted."""
     home = (tmp_path / "home").resolve()
     monkeypatch.setenv("HOME", str(home))
     repo = _repo(tmp_path)
@@ -1588,7 +1631,53 @@ def test_a_user_level_dir_counts_by_its_configured_path(tmp_path: Path, monkeypa
     _config(home, {"roles": {"dir": str(repo / "cards-link")}})
     role("reviewer")
     loaded = roles.load(repo)
-    assert loaded.role is not None and loaded.role.users is True
+    assert loaded.role is None
+    assert "cards-link is a symbolic link or lies outside this checkout" in loaded.notices[0]
+    assert "Mine." not in session_start.build_context(str(repo))
+
+
+def test_ledgers_linked_to_the_state_directory_is_never_inlined(tmp_path: Path, role) -> None:
+    """The review's case: `.agentic-forge/ledgers -> .` would let ledger_inline read plugin state.
+    The card is not read at all: fail closed (ADR 0102)."""
+    repo = _repo(tmp_path)
+    (repo / ".agentic-forge").mkdir()
+    (repo / ".agentic-forge" / "state.json").write_text("PLUGIN STATE", encoding="utf-8")
+    os.symlink(".", repo / ".agentic-forge" / "ledgers")
+    _card(repo, "---\nledger: .agentic-forge/ledgers/state.json\nledger_inline: 500\n---\nB\n")
+    role("reviewer")
+    loaded = roles.load(repo, source="compact")
+    assert loaded.role is None
+    assert ".agentic-forge/ledgers is a symbolic link" in loaded.notices[0]
+    assert "PLUGIN STATE" not in session_start.build_context(str(repo), source="compact")
+
+
+def test_agentic_forge_linked_outside_is_refused_for_an_in_checkout_user_dir(
+    tmp_path: Path, monkeypatch, role
+) -> None:
+    """The review's case: a user-level roles.dir inside the checkout under `.agentic-forge`, which a
+    committed link sends outside. Before, its real path counted as the user's own."""
+    home = (tmp_path / "home").resolve()
+    monkeypatch.setenv("HOME", str(home))
+    repo = _repo(tmp_path)
+    outside = (tmp_path / "outside").resolve()
+    _card(tmp_path, "OUTSIDE CARD\n", where=str(outside / "roles"))
+    os.symlink(outside, repo / ".agentic-forge")
+    _config(home, {"roles": {"dir": str(repo / ".agentic-forge" / "roles")}})
+    role("reviewer")
+    loaded = roles.load(repo)
+    assert loaded.role is None and ".agentic-forge is a symbolic link" in loaded.notices[0]
+    assert "OUTSIDE CARD" not in session_start.build_context(str(repo))
+
+
+def test_a_roles_dir_linked_elsewhere_in_the_checkout_is_refused(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    _card(repo, "ELSEWHERE CARD\n", where="elsewhere")
+    (repo / ".agentic-forge").mkdir()
+    os.symlink(repo / "elsewhere", repo / ".agentic-forge" / "roles")
+    role("reviewer")
+    loaded = roles.load(repo)
+    assert loaded.role is None and ".agentic-forge/roles is a symbolic link" in loaded.notices[0]
+    assert "ELSEWHERE CARD" not in session_start.build_context(str(repo))
 
 
 def _main_units(repo: Path, monkeypatch, capsys, **extra) -> str:
