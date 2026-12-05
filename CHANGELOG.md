@@ -89,6 +89,13 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
     - `handoff` takes only a board key or a file pointer.
     - The Tier-1b role run stops unless the role resolves to the seeded fixture card.
     - The fleet pattern's recovery steps name the two crash points they cover.
+  - **Final touches** (review round 4).
+    - The body, `ledger_inline` and `compact_keep` caps, and the "truncated at N of M" counts, are in
+      UTF-16 units, as the overall budget is.
+    - The Tier-1b role run refuses `--env HOME=...`.
+    - The PreCompact contract (a hook's stdout reaches the compaction summary) and the role injection
+      were confirmed live on 2026-12-05. The 10,000-character cap and `agent_type` remain as
+      documented, not live-tested.
   - **No role, no change.** With no role set the session context is byte-identical apart from a one-time
     notice when cards exist and no role is set, which a test pins.
   - New module `roles.py` and hook `pre_compact.py`. The hook smoke loads a role and runs the PreCompact

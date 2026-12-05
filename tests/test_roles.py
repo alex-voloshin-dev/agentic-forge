@@ -1255,7 +1255,7 @@ def test_the_users_own_compact_keep_is_inlined_fenced_and_labelled(
         re.DOTALL,
     )
     assert fence is not None and fence.group(2).startswith("KEEP kkk")
-    assert len(fence.group(2)) == roles.MAX_KEEP_CHARS
+    assert roles.units(fence.group(2)) == roles.MAX_KEEP_CHARS
     assert roles.units(out) <= 9500
 
 
@@ -1373,6 +1373,15 @@ def test_the_activation_runner_checks_the_role_before_any_session(capsys, monkey
     assert run_activation_evals.main(["x", "--env", "AGENTIC_FORGE_ROLE=coordinator"]) == 0
 
 
+def test_the_activation_runner_refuses_a_home_override_with_a_role(capsys) -> None:
+    """Review round 4: the seeded-card check uses this process's HOME; a child HOME is refused."""
+    import run_activation_evals
+
+    argv = ["x", "--env", "AGENTIC_FORGE_ROLE=coordinator", "--env", "HOME=/elsewhere"]
+    assert run_activation_evals.main(argv) == 2
+    assert "cannot be combined with --env HOME" in capsys.readouterr().out
+
+
 def test_the_activation_runner_refuses_a_role_another_card_would_replace(
     tmp_path: Path, capsys, monkeypatch
 ) -> None:
@@ -1488,7 +1497,7 @@ def test_the_configuration_doc_says_what_a_role_does_and_does_not() -> None:
         "A card file is never a link",
         "Trust follows the **configured directory**",
         "never cleaned",
-        "not yet confirmed in a live session",
+        "confirmed live on 2026-12-05",
         "byte-identical apart from a one-time notice when cards exist and no role is set",
     ):
         assert needle in text, needle
@@ -1538,9 +1547,10 @@ def test_the_withdrawn_consent_rule_is_gone_from_the_docs(doc: str) -> None:
     ["README.md", "docs/configuration.md", "docs/architecture/guardrails.md",
      "docs/architecture/knowledge.md", "plugin/hooks/scripts/pre_compact.py"],
 )
-def test_the_precompact_contract_is_stated_as_unconfirmed(doc: str) -> None:
-    """m8: the claim comes from Claude Code's hook documentation, not from a live session."""
-    assert "not yet confirmed in a live session" in _flat(_REPO / doc)
+def test_the_precompact_contract_is_stated_as_confirmed_live(doc: str) -> None:
+    """m8, then review round 4: the PreCompact contract was confirmed in a live session."""
+    text = _flat(_REPO / doc)
+    assert "confirmed live on 2026-12-05" in text and "not yet confirmed" not in text
 
 
 # --- review round 2: paths as written (A), the budget in UTF-16 units (D), the marker (G) --------
@@ -1780,3 +1790,45 @@ def test_the_notice_marker_is_one_bounded_entry(tmp_path: Path, monkeypatch, cap
         "roles:notice"
     ]
     assert entry["session"] == "t" and len(entry["items"]) == 1
+
+
+# --- review round 4: the individual caps count UTF-16 units too -----------------------------------
+
+
+@pytest.mark.parametrize(("emoji", "cut"), [(3000, False), (3001, True)])
+def test_the_body_cap_and_its_counts_are_in_units(tmp_path: Path, role, emoji: int, cut: bool):
+    repo = _repo(tmp_path)
+    _card(repo, "\U0001f600" * emoji)  # two units each
+    role("reviewer")
+    loaded = roles.load(repo)
+    assert loaded.role is not None and roles.units(loaded.role.body) == 6000
+    assert loaded.role.length == 2 * emoji and loaded.role.cut is cut
+    block = roles.render(loaded)
+    assert ("card truncated at 6000 of 6002 chars" in block) is cut
+
+
+@pytest.mark.parametrize(("emoji", "cut"), [(2000, False), (2001, True)])
+def test_the_compact_keep_cap_is_in_units(tmp_path: Path, monkeypatch, capsys, role, emoji, cut):
+    home = (tmp_path / "home").resolve()
+    monkeypatch.setenv("HOME", str(home))
+    cards = (tmp_path / "cards").resolve()
+    cards.mkdir()
+    (cards / "keep.md").write_text("\U0001f600" * emoji, encoding="utf-8")
+    _card(tmp_path, f"---\ncompact_keep: {cards}/keep.md\n---\nB\n", where=str(cards))
+    _config(home, {"roles": {"dir": str(cards)}})
+    repo = _repo(tmp_path)
+    role("reviewer")
+    out = _pre_compact(repo, monkeypatch, capsys)
+    fence = re.search(r"closes it\n(.*)\nEND file ", out, re.DOTALL)
+    assert fence is not None and roles.units(fence.group(1)) == 4000
+    assert ("(cut at 4000 characters)" in out) is cut
+
+
+def test_the_ledger_inline_cap_is_in_units(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    ledger = _ledger(repo, "\U0001f600" * 50)
+    _card(repo, f"---\nledger: {ledger}\nledger_inline: 21\n---\nB\n")
+    role("reviewer")
+    loaded = roles.load(repo, source="compact")
+    assert loaded.role is not None and loaded.role.ledger_head is not None
+    assert roles.units(loaded.role.ledger_head) == 20  # an emoji never split: 10 of them

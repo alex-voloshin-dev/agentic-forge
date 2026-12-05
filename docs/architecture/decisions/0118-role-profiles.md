@@ -165,8 +165,7 @@ recorded here; the other items came from the review as a whole.
 
 **PreCompact** (a new hook; *its last sentence is superseded by the correction below*): `plugin/hooks/scripts/pre_compact.py`, registered for `PreCompact` with no
 matcher (manual and automatic compaction). Claude Code reads a PreCompact hook's stdout, on exit 0, as
-instructions for the compaction summary, capped at 10,000 characters (per Claude Code's hook documentation, not yet
-confirmed in a live session). When a role is set it prints: "Do
+instructions for the compaction summary, capped at 10,000 characters (per Claude Code's hook documentation, confirmed live on 2026-12-05). When a role is set it prints: "Do
 not copy the role card, the ledger or the also_read files into the summary: they are re-read from disk
 after compaction. Keep: the open work units and their next steps, commitments made this sitting and to
 whom, facts agreed this turn that are not yet on disk. Do not carry any permission or owner's consent
@@ -265,7 +264,8 @@ The reviewer, the security engineer and codex reviewed `374135c`. What changed:
 - **Smaller items.**
   - m6: the Decision items above carry "Superseded" markers.
   - m7: the hook smoke strips an inherited `AGENTIC_FORGE_ROLE`.
-  - m8: the docs qualify the PreCompact contract as not yet confirmed live.
+  - m8: the docs qualify the PreCompact contract as not yet confirmed live (since confirmed live on
+    2026-12-05; see "What was verified" below).
   - Nits: the board regex is `board:[^\s`/]+/[^\s`]+`, `activation.py` uses `roles.ROLE_NAME_PATTERN`,
     the role is loaded once per SessionStart, and the docs say "byte-identical apart from a one-time
     notice when cards exist and no role is set".
@@ -358,6 +358,15 @@ round, kept narrow:
     kommutator maintainer's guidance (identity change invalidates the cursor; unread is not a work
     ledger).
 
+### Review round 4 (2026-12-05)
+
+Codex approved. The last touches:
+
+- The individual caps (body 6,000, `ledger_inline` 12,000, `compact_keep` 4,000) and the "truncated at N of M"
+  counts are in UTF-16 units, like the overall budget.
+- The Tier-1b role run refuses `--env HOME=...`, because its seeded-card check uses the runner's own HOME.
+- The PreCompact contract and the role injection were confirmed live (see "What was verified" below).
+
 ## Implementation (2026-12-05, revised after the field review)
 
 `plugin/lib/agentic_forge/roles.py` reads and renders; `plugin/hooks/scripts/session_start.py` and
@@ -393,6 +402,11 @@ round, kept narrow:
   measures less than the Evals section asks.** The scorer counts a `Skill` call anywhere in the
   transcript and does not separate the main thread from a subagent; that split, read from the stream's
   `parent_tool_use_id`, is a follow-up. The run has not been made.
-- **What was not verified.** The PreCompact stdout contract and the meaning of `agent_type` in a
-  SessionStart payload are taken from the review and Claude Code's hook documentation as the coordinator
-  relayed them. The tests drive the hooks with those payloads; no live session has confirmed them.
+- **What was verified** (2026-12-05, by the orchestrator, live with the `claude` CLI). PreCompact: a
+  throwaway plugin whose PreCompact hook printed a canary token, then `claude -p --resume <sid> "/compact"`;
+  the token appeared in the compaction summary entry, so a PreCompact hook's stdout does reach the summary.
+  SessionStart: a live session with `AGENTIC_FORGE_ROLE=coordinator`, in which the model quoted the `Role:`
+  line and the subagent-only routing.
+- **What was not verified live.** The 10,000-character hook output cap and the meaning of `agent_type` in a
+  SessionStart payload are taken from Claude Code's hook documentation as the coordinator relayed them. The
+  tests drive the hooks with those payloads.

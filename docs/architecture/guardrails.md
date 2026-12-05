@@ -274,7 +274,7 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
     `origin/HEAD` (ADR 0076). The main checkout holding the base is normal and stays silent.
 - **pre-compact** (`PreCompact`, `pre_compact.py`, no matcher: manual and automatic compaction) —
   for a session started with `AGENTIC_FORGE_ROLE` (ADR 0118), prints instructions for the compaction
-  summary on stdout, which per Claude Code's hook documentation (not yet confirmed in a live session)
+  summary on stdout, which per Claude Code's hook documentation (confirmed live on 2026-12-05)
   it reads on exit 0, at most 10,000 characters; this prints at most 9,500: do not copy the role
   card, the ledger or the `also_read` files, which are re-read from disk; keep the open work units,
   this sitting's commitments and facts not yet on disk; keep each user instruction or approval with

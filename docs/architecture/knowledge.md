@@ -146,7 +146,7 @@ the card is still injected. A session started as an agent (its payload carries `
 role block. The hook has no `source` matcher, so all of this comes back after a compaction, which is the
 case role sessions need; `inject: compact` keeps the full card for that case only. A second hook,
 `pre_compact.py` on `PreCompact`, prints instructions for the compaction summary when a role is set
-(per Claude Code's hook documentation, not yet confirmed in a live session). The whole
+(per Claude Code's hook documentation, confirmed live on 2026-12-05). The whole
 `additionalContext` stays within 9,500 UTF-16 code units, since Claude Code replaces a hook output over
 10,000 with a pointer: the note and the role block's fixed lines are never cut, then the body, then the
 ledger copy, and the vault map takes what is left, trimmed with a pointer. With no role set the context

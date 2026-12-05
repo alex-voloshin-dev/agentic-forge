@@ -184,7 +184,9 @@ the whole block comes after a compaction.
 
 **The 9,500-unit budget.** Claude Code caps a hook's output at 10,000 characters and replaces a longer one
 with a pointer to a file. So the whole `additionalContext` stays at most 9,500 UTF-16 code units, the
-cap's own measure (an emoji counts two): notices, routing note, role block and vault map together.
+cap's own measure (an emoji counts two): notices, routing note, role block and vault map together. The
+individual caps (the 6,000 of the card body, the 12,000 of `ledger_inline`, the 4,000 of `compact_keep`)
+and the "truncated at N of M chars" counts are in the same units.
 
 - **Notices.** A role notice is at most 500 units, and one that lists skill names names at most 10, then
   "and N more". All the notices together take at most 1,500 units; one that does not fit is left out whole
@@ -197,7 +199,7 @@ cap's own measure (an emoji counts two): notices, routing note, role block and v
   path>". Past that, the context is cut at the budget, so the guarantee always holds.
 
 **Before a compaction**, a `PreCompact` hook (manual and automatic) prints instructions for the summary
-when a role is set. Per Claude Code's hook documentation (not yet confirmed in a live session), that
+when a role is set. Per Claude Code's hook documentation (confirmed live on 2026-12-05), that
 output becomes instructions for the compaction summary. The text: "Do not copy the role card, the
 ledger or the also_read files into the summary: they are re-read from disk after compaction. Keep: the
 open work units and their next steps, commitments made this sitting and to whom, facts agreed this turn

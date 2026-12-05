@@ -79,6 +79,8 @@ ROLE_ENV = "AGENTIC_FORGE_ROLE"
 ROLE_NAME_PATTERN = "[a-z0-9][a-z0-9-]{0,39}"
 _ROLE_NAME = re.compile(ROLE_NAME_PATTERN)
 MAX_CARD_BYTES = 64 * 1024  # a card is 2-5 KB in the field; past this it is not read at all
+# The caps below are "characters" as Claude Code counts them: UTF-16 code units (`units`), so an
+# emoji counts two. The "truncated at N of M chars" counts are in the same units (review round 4).
 MAX_BODY_CHARS = 6000  # what is injected at every start and compaction (field review, item 6)
 MAX_LEDGER_INLINE = 12000  # the most `ledger_inline` may ask for
 MAX_KEEP_CHARS = 4000  # a user's own `compact_keep`, added to the pre-compact instruction
@@ -182,9 +184,10 @@ class Pointer:
 @dataclass(frozen=True)
 class Role:
     """A loaded role card. ``card`` is its absolute path. ``length`` is the body's length before the
-    cut. ``users`` is True for the user's own card (see the module doc). ``skills_allow`` is None
-    when the card does not narrow the skills, and an empty tuple when it allows none; both hold bare
-    skill names that exist. ``ledger_head`` is read on a compaction only, with ``ledger_inline``."""
+    cut, in UTF-16 units. ``users`` is True for the user's own card (see the module doc).
+    ``skills_allow`` is None when the card does not narrow the skills, and an empty tuple when it
+    allows none; both hold bare skill names that exist. ``ledger_head`` is read on a compaction
+    only, with ``ledger_inline``."""
 
     name: str
     card: str
@@ -457,8 +460,8 @@ def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
         name=name,
         card=shown,
         modified=modified,
-        body=clean[:MAX_BODY_CHARS].rstrip(),
-        length=len(clean),
+        body=clip_units(clean, MAX_BODY_CHARS, "").rstrip(),
+        length=units(clean),
         users=place.users,
         main_thread_skills=fields.main_thread_skills(),
         skills_allow=fields.skills("skills_allow"),
@@ -522,7 +525,7 @@ def _read_card(path: str, place: _Place) -> tuple[str | None, str, str]:
 
 
 def _head(real: str, chars: int) -> tuple[str | None, bool]:
-    """The first ``chars`` characters of the regular UTF-8 file at ``real``, cleaned, and whether
+    """The first ``chars`` UTF-16 units of the regular UTF-8 file at ``real``, cleaned, and whether
     there was more; ``(None, False)`` when it cannot be read. Never reads past what that needs."""
     fd, _ = _open_regular(real)
     if fd is None:
@@ -539,7 +542,7 @@ def _head(real: str, chars: int) -> tuple[str | None, bool]:
             return None, False
         text = raw[: exc.start].decode("utf-8")  # a character cut at the read limit
     text = _clean(text)
-    return text[:chars].rstrip(), more_bytes or len(text) > chars
+    return clip_units(text, chars, "").rstrip(), more_bytes or units(text) > chars
 
 
 def _split(text: str) -> tuple[dict[str, Any] | None, str]:
@@ -953,9 +956,9 @@ def render(
             )
             lines.append(role.reanchor)
             return "\n".join(lines)
-        if len(body) < role.length:
+        if units(body) < role.length:
             lines.append(
-                f"card truncated at {len(body)} of {role.length} chars — read {role.card} for "
+                f"card truncated at {units(body)} of {role.length} chars — read {role.card} for "
                 "the rest; restrictions after the cut still apply"
             )
         if role.ledger is not None:
