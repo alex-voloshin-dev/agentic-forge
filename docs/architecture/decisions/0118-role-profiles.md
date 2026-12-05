@@ -97,51 +97,123 @@ general mechanism for roles the user defines.
 
 - A role window gets its role back after every compaction, with no hook of its own, and the routing note stops
   contradicting it.
-- The cost is the card, up to 4,000 characters, at each start and compaction, and only in windows that set a role.
+- The cost is the card, up to 6,000 characters (4,000 in the draft), at each start and compaction, and only in windows that set a role.
 - No change at all for users who set no role.
 
-## Implementation (2026-12-05)
+## Field review (2026-12-05)
 
-Built as decided: `plugin/lib/agentic_forge/roles.py` reads and renders the card, and
-`plugin/hooks/scripts/session_start.py` composes it. The SessionStart entry in `hooks.json` has no
-matcher, so the card comes back on every source. What the draft left open, and the three places where
-the implementation says more than the draft did:
+The draft went to the field (thread e95893d4). Both general managers (f4ai, Origin25), f4ai's architect,
+ops, qa and code-reviewer windows, and the kommutator maintainer replied, and all support the direction.
+The coordinator turned the replies into the revision list below. Where the list named who asked, it is
+recorded here; the other items came from the review as a whole.
 
-- **"Inside the repository"** is the vault's boundary, `vault.repo_boundary` (renamed from the private
-  `_boundary`): the nearest directory up from the session's working directory that holds `.git`. Paths
-  in the card and in `roles.dir` are relative to the session's working directory, the same base as
-  `.agentic-forge/config.json` and the vault. When the session starts at the repository root, which is
-  the usual case, the two are the same.
-- **Links (said more precisely than the draft).** The draft said "no symlink outside it". A card, or the
-  roles directory, that is a link resolving **inside** the repository is read, because a versioned card
-  (`reviewer.md -> reviewer-v3.md`) is a field shape. A link that resolves outside is refused. Vault
-  notes are stricter: every link there is skipped. The card is opened at its real path with
-  `O_NOFOLLOW | O_NONBLOCK` and must be a regular file.
-- **Frontmatter without PyYAML (added).** Hooks run under a bare `python3`, and the 3.9 interpreter the
-  hook smoke uses has no PyYAML. With only the repository's parser, every narrowing in Decision 4 would
-  have been dropped on exactly that interpreter, with a notice. So when PyYAML is missing,
-  `roles._parse_simple` reads the shapes a card uses: `key: value`, `[a, b]`, `- item` lists, YAML 1.1
-  booleans, quotes and `#` comments. Anything else is reported as unread, never guessed. A test holds
-  both readers to the documented example card.
-- **Caps.** The card file must be at most 64 KiB, or it is not read at all. The body is cut at 4,000
-  characters, with a line naming the cap. `handoff` is one line of at most 200 characters, cut with a
-  notice. `roles.dir` and `ledger` must be relative paths of at most 200 characters, with no `~`. Control
-  and bidi characters are dropped from the body.
-- **Notices.** Each is said once per session, through the same `diagnostics.once_per_session` channel as
-  the other SessionStart notices: an invalid name (never echoed), a `roles.dir` that is bad or outside
-  (never echoed), a missing or unreadable card, ignored frontmatter, a field of the wrong shape, and
-  unknown skill names. The role block itself is injected every time, and that includes `ledger not
-  found: <path>` and the cut line.
-- **The routing note (said more precisely than the draft).** Skills are named with their namespace,
-  `` `agentic-forge:<name>` ``, because a bare `code-review` is also a Claude Code built-in. Names are
-  checked against the plugin's `skills/` folders, and an unknown one is dropped with a notice.
-  `skills_deny` is subtracted from `skills_allow`. An allow list left empty makes the note say "This
-  role runs no agentic-forge skill." The delegation sentence stays in every case. With
-  `routing_note.enabled` off, the card is still injected, because that switch covers the note only.
-- **Tier-1b.** `dev/run_activation_evals.py --runner claude --env AGENTIC_FORGE_ROLE=coordinator`
-  seeds `plugin/eval/fixtures/roles/coordinator.md` (`main_thread_skills: false`) into each fixture
-  workspace. A role with no fixture card, or a run with `--empty-workdir`, stops before any session
-  starts. **This measures less than the Evals section asks.** The activation scorer counts a `Skill`
-  call anywhere in the transcript, and it does not separate the main thread from a subagent. The
-  main-thread split, read from the `parent_tool_use_id` of the stream, is a follow-up. The run has not
-  been made.
+**Safety** (f4ai's architect, its general manager and its ops window):
+
+1. **A consent is never standing.** The re-anchor line and the card template say: "A permission or an
+   owner's consent given before a restart or compaction does not carry over. Never write a consent to
+   the card or the ledger as standing; if the ledger records one, it names the sitting it was given in
+   and reads as history, never as permission." The card can only narrow, and so can the ledger.
+2. **The re-anchor line also says** "A card states an intent, not the current state" and "Reload the
+   deferred tools you use (e.g. the hub's) before the first call."
+
+**Visibility:**
+
+3. **A fixed first line.** Whenever a role is set, the block opens with `Role: <name> — card <path>, last
+   modified <UTC date>`. This tells it apart from a fleet's own hooks and shows a stale card. A card that
+   cannot be read still gets the line, with the reason in place of the date.
+4. **A forgotten role is visible.** With `AGENTIC_FORGE_ROLE` unset or empty while the roles directory
+   holds `*.md` cards, the session is told once: `agentic-forge: no role set (AGENTIC_FORGE_ROLE is
+   empty) — cards exist in <dir>`.
+5. **Only the main session gets the card.** A SessionStart (or PreCompact) payload that carries an
+   `agent_type` is a session started as an agent (`claude --agent <name>`), and it gets no role block,
+   no role notices and no compaction instruction. A child `claude` that the user starts inherits the
+   variable; `AGENTIC_FORGE_ROLE=` clears it. The `claude` processes the plugin itself starts (the PR
+   watcher's fixer, the eval runners) get the variable removed from their environment, except when a
+   harness sets it on purpose (`run_activation_evals.py --env`).
+
+**Limits and forms:**
+
+6. **The cap is 6,000 characters** (f4ai: one card is 4,721, most are 2,400 to 3,500). It applies to the
+   body after the frontmatter is parsed, so frontmatter is never cut. The cut line reads `card truncated
+   at N of M chars — read <path> for the rest; restrictions after the cut still apply`.
+7. **The ledger is a pointer by default** (the consensus). `ledger_inline: <chars>`, at most 12,000,
+   inlines the head of the ledger only when the source is `compact`, marked "this is a copy as of now;
+   re-read the file before you write to it". The template says only the role itself writes its ledger.
+8. **`inject: always | compact`**, default `always`. With `compact`, the card is injected only after a
+   compaction; startup, resume and clear get the fixed first line and a pointer to the card.
+9. **`also_read: [...]`** lists more pointers, such as a standing-limits file. A path is validated like
+   `ledger`; a `board:<topic>/<key>` entry is passed through as text.
+10. **`handoff:` takes `board:<topic>/<key>`.** It is a pointer and is never read.
+11. **`skills_deny` is advice.** The note says "This role should not run: …", not "never".
+
+**Location:**
+
+12. **Cards outside the repository, from the user only.** The user-level `~/.agentic-forge/config.json`
+    may set `roles.dir` to an absolute (or `~/`) directory, with the same trust as the user's own hooks;
+    a card from there may also give absolute paths for its pointers. The repository's `roles.dir` stays
+    relative and inside the repository. Precedence: the user-level `roles.dir` if set, else the
+    repository's, else `.agentic-forge/roles`. No variable overrides it.
+13. **Worktrees share one card.** Repository-relative cards, pointers and `roles.dir` are read from the
+    **main checkout** (`diagnostics.main_repo_root`, which follows a linked worktree's `.git` file to its
+    main tree), so every worktree of a role sees the same card and ledger. This replaces the draft
+    implementation's "relative to the session's directory".
+
+**PreCompact** (a new hook): `plugin/hooks/scripts/pre_compact.py`, registered for `PreCompact` with no
+matcher (manual and automatic compaction). Claude Code reads a PreCompact hook's stdout, on exit 0, as
+instructions for the compaction summary, capped at 10,000 characters. When a role is set it prints: "Do
+not copy the role card, the ledger or the also_read files into the summary: they are re-read from disk
+after compaction. Keep: the open work units and their next steps, commitments made this sitting and to
+whom, facts agreed this turn that are not yet on disk. Do not carry any permission or owner's consent
+forward as standing." With `compact_keep: <path>` in the card (validated like `ledger`), that file's text
+follows, capped at 4,000 characters. With no role it prints nothing. It fails open.
+
+**Wake and recovery wording** in `patterns/fleet-coordination.md`:
+
+14. The wake rule becomes: keep exactly one wake-up armed, unless this turn's instructions or the fleet's
+    own rule say not to arm (a host waker that types turns into idle windows). A hub message does not
+    start a turn in an idle window. Describe the wake mechanisms you have; this profile guarantees none.
+15. **Recovery** (the kommutator maintainer and Origin25). Key the cursor by the actual hub session id.
+    On an identity change the previous cursor is invalid: start from the unread messages, reconcile
+    durable commitments with the sessions that hold them, and fetch the historical ids you need
+    explicitly. A hook may already have marked messages read, so "unread" is not a work ledger. The
+    profile cannot establish hub identity or grant permission, and it does not replace the hub's own
+    identity and subscription checks.
+
+## Implementation (2026-12-05, revised after the field review)
+
+`plugin/lib/agentic_forge/roles.py` reads and renders; `plugin/hooks/scripts/session_start.py` and
+`pre_compact.py` compose. Neither hook entry in `hooks.json` has a matcher. What the draft left open:
+
+- **Where paths are read from.** "Inside the repository" means inside the main checkout's root
+  (item 13). A link, for the roles directory or the card, is followed only when it resolves inside, so a
+  versioned card (`reviewer.md -> reviewer-v3.md`) works; vault notes are stricter and skip every link.
+  The card is opened at its real path with `O_NOFOLLOW | O_NONBLOCK` and must be a regular file. A card
+  from a user-level absolute directory is not held to the repository (item 12).
+- **Frontmatter without PyYAML.** Hooks run under a bare `python3`, and the 3.9 interpreter the hook
+  smoke uses has no PyYAML. With only the repository's parser, every narrowing would have been dropped on
+  exactly that interpreter. So when PyYAML is missing, `roles._parse_simple` reads the shapes a card
+  uses: `key: value`, `[a, b]`, `- item` lists, integers, YAML 1.1 booleans, quotes and `#` comments.
+  Anything else is reported as unread, never guessed. Tests hold both readers to the documented cards.
+- **Caps.** A card file of more than 64 KiB is not read at all. The body is cut at 6,000 characters.
+  `handoff` and each `also_read` entry are one line of at most 200 characters. A path value is at most
+  200 characters, relative, with no `~`, unless the card is the user's (item 12). `ledger_inline` is at
+  most 12,000 and `compact_keep` at most 4,000 characters. Control and bidi characters are dropped from
+  everything injected.
+- **Notices.** Each is said once per session through `diagnostics.once_per_session`: an invalid name or
+  a bad `roles.dir` (neither echoed), a card not read, ignored frontmatter, a field of the wrong shape,
+  unknown skill names, and a role left unset while cards exist. The block itself, with its first line,
+  any `ledger not found` and the cut line, is injected every time.
+- **The routing note.** Skills are named `` `agentic-forge:<name>` ``, because a bare `code-review` is
+  also a Claude Code built-in. Names are checked against the plugin's `skills/` folders, and an unknown
+  one is dropped with a notice. `skills_deny` is subtracted from `skills_allow`, and an allow list left
+  empty makes the note say "This role runs no agentic-forge skill." The delegation sentence stays. With
+  `routing_note.enabled` off the card is still injected: that switch covers the note only.
+- **Tier-1b.** `dev/run_activation_evals.py --runner claude --env AGENTIC_FORGE_ROLE=coordinator` seeds
+  `plugin/eval/fixtures/roles/coordinator.md` (`main_thread_skills: false`) into each fixture
+  workspace. A role with no fixture card, or `--empty-workdir`, stops before any session starts. **This
+  measures less than the Evals section asks.** The scorer counts a `Skill` call anywhere in the
+  transcript and does not separate the main thread from a subagent; that split, read from the stream's
+  `parent_tool_use_id`, is a follow-up. The run has not been made.
+- **What was not verified.** The PreCompact stdout contract and the meaning of `agent_type` in a
+  SessionStart payload are taken from the review and Claude Code's hook documentation as the coordinator
+  relayed them. The tests drive the hooks with those payloads; no live session has confirmed them.

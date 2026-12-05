@@ -1,8 +1,9 @@
-"""Role profiles for long-lived role sessions (ADR 0118): the card, its safety, the routing note.
+"""Role profiles for long-lived role sessions (ADR 0118, with its field review).
 
 A session started with ``AGENTIC_FORGE_ROLE=<name>`` gets ``<roles.dir>/<name>.md`` injected after
-the routing note at every SessionStart, and the card's frontmatter can only narrow that note. With
-no role set the context is byte-identical to before.
+the routing note at every SessionStart, read from the main checkout; the card's frontmatter can
+only narrow that note and point at files. The PreCompact hook tells the summary what not to copy.
+With no role set the context is byte-identical to before.
 """
 
 from __future__ import annotations
@@ -10,7 +11,10 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -19,10 +23,11 @@ _REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / "plugin" / "hooks" / "scripts"))
 sys.path.insert(0, str(_REPO / "dev"))
 
+import pre_compact  # noqa: E402
 import session_start  # noqa: E402
 
 import hook_smoke  # noqa: E402
-from agentic_forge import activation, roles, settings, vault  # noqa: E402
+from agentic_forge import activation, agent_eval, roles, settings, vault  # noqa: E402
 
 PLUGIN = _REPO / "plugin"
 _ROLES = ".agentic-forge/roles"
@@ -35,27 +40,41 @@ _NOTE_BEFORE_ROLES = (
     "planned step, designing, planning, researching, cutting a release — invoke that skill rather "
     "than doing the work directly; the skill itself scales its process to the size of the change."
 )
+_FIRST_LINE = re.compile(
+    r"^Role: reviewer — card \.agentic-forge/roles/reviewer\.md, last modified "
+    r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$",
+    re.MULTILINE,
+)
 
 
 def _repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
-    (repo / ".git").mkdir(parents=True)  # the boundary: the nearest directory holding .git
+    (repo / ".git").mkdir(parents=True)  # the main checkout: the nearest directory holding .git
     return repo
 
 
 def _card(repo: Path, text: str, name: str = "reviewer", where: str = _ROLES) -> Path:
-    path = repo / where / f"{name}.md"
+    path = Path(where) / f"{name}.md" if os.path.isabs(where) else repo / where / f"{name}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
 
 
-def _main(repo: Path, monkeypatch, capsys, *, source: str = "startup", sid: str = "s1") -> dict:
-    payload = {"cwd": str(repo), "source": source, "session_id": sid}
+def _config(base: Path, data: dict) -> None:
+    (base / ".agentic-forge").mkdir(parents=True, exist_ok=True)
+    (base / ".agentic-forge" / "config.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def _main(repo: Path, monkeypatch, capsys, *, source="startup", sid="s1", **extra) -> dict:
+    payload = {"cwd": str(repo), "source": source, "session_id": sid, **extra}
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
     assert session_start.main() == 0
     out = capsys.readouterr().out
     return json.loads(out) if out.strip() else {}
+
+
+def _context(out: dict) -> str:
+    return str(out["hookSpecificOutput"]["additionalContext"])
 
 
 @pytest.fixture
@@ -78,13 +97,15 @@ def test_the_routing_sentences_are_unchanged() -> None:
 
 @pytest.mark.parametrize("env", [None, ""])
 @pytest.mark.parametrize("with_vault", [False, True])
+@pytest.mark.parametrize("with_cards", [False, True])
 def test_no_role_leaves_the_context_byte_identical(
-    tmp_path: Path, monkeypatch, env: str | None, with_vault: bool
+    tmp_path: Path, monkeypatch, env: str | None, with_vault: bool, with_cards: bool
 ) -> None:
     """Unset or empty: no card is read even when one is on disk, and the context is the note then
-    the vault map, as it was."""
+    the vault map, as it was. Cards on disk only add a once-per-session notice (item 4)."""
     repo = _repo(tmp_path)
-    _card(repo, "---\nmain_thread_skills: false\n---\nI am a card.\n")
+    if with_cards:
+        _card(repo, "---\nmain_thread_skills: false\n---\nI am a card.\n")
     if with_vault:
         vault.add_note(repo, "central", "Central idea", "the hub")
     if env is None:
@@ -95,11 +116,41 @@ def test_no_role_leaves_the_context_byte_identical(
     note = f"{_NOTE_BEFORE_ROLES} {session_start.DELEGATION_SENTENCE.format(pattern=pattern)}"
     summary = vault.session_summary(repo)
     expected = f"{note}\n\n{summary}" if with_vault else note
-    assert session_start.build_context(str(repo)) == expected
+    for source in ("startup", "compact"):
+        assert session_start.build_context(str(repo), source=source) == expected
+    loaded = roles.load(repo)
+    assert loaded.role is None and loaded.name is None
+    assert bool(loaded.notices) is with_cards
+
+
+@pytest.mark.parametrize("env", [None, ""])
+def test_a_role_left_unset_while_cards_exist_is_said_once(
+    tmp_path: Path, monkeypatch, capsys, env: str | None
+) -> None:
+    repo = _repo(tmp_path)
+    _card(repo, "Body.\n")
+    if env is None:
+        monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    else:
+        monkeypatch.setenv(roles.ROLE_ENV, env)
+    out = _main(repo, monkeypatch, capsys, sid="u1")
+    assert out["systemMessage"] == (
+        "agentic-forge: no role set (AGENTIC_FORGE_ROLE is empty) — cards exist in "
+        ".agentic-forge/roles"
+    )
+    assert "Role:" not in _context(out)
+    assert "systemMessage" not in _main(repo, monkeypatch, capsys, sid="u1")
+
+
+def test_no_notice_without_cards(tmp_path: Path, monkeypatch) -> None:
+    repo = _repo(tmp_path)
+    (repo / _ROLES).mkdir(parents=True)
+    (repo / _ROLES / "notes.txt").write_text("x", encoding="utf-8")
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
     assert roles.load(repo) == roles.Loaded()
 
 
-# --- the card is injected at every start ---------------------------------------------------------
+# --- the block and its fixed first line ----------------------------------------------------------
 
 
 @pytest.mark.parametrize("source", ["startup", "resume", "clear", "compact"])
@@ -108,17 +159,39 @@ def test_the_card_is_injected_on_every_source(tmp_path: Path, monkeypatch, capsy
     vault.add_note(repo, "central", "Central idea", "the hub")
     _card(repo, "# Reviewer\n\nI review pull requests and own no code.\n")
     role("reviewer")
-    context = _main(repo, monkeypatch, capsys, source=source)["hookSpecificOutput"][
-        "additionalContext"
-    ]
-    header = (
-        "Role: reviewer (card from .agentic-forge/roles/reviewer.md, provided by this repository)"
-    )
-    assert header in context and "I review pull requests and own no code." in context
+    context = _context(_main(repo, monkeypatch, capsys, source=source))
+    first = _FIRST_LINE.search(context)
+    assert first is not None
+    assert "I review pull requests and own no code." in context
+    assert "provided by this repository, with the same trust as its CLAUDE.md" in context
     assert roles.REANCHOR in context
     # after the routing note, before the vault map
-    assert context.index(session_start.SKILL_ROUTING_NOTE) < context.index(header)
-    assert context.index(header) < context.index("# Project knowledge")
+    assert context.index(session_start.SKILL_ROUTING_NOTE) < first.start()
+    assert first.start() < context.index("# Project knowledge")
+
+
+def test_the_first_line_carries_the_cards_utc_modification_time(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    card = _card(repo, "Body.\n")
+    stamp = 1_764_936_000  # 2025-12-05 12:00:00 UTC
+    os.utime(card, (stamp, stamp))
+    role("reviewer")
+    block = session_start.build_context(str(repo)).split("\n\n", 1)[1]
+    assert block.splitlines()[0] == (
+        "Role: reviewer — card .agentic-forge/roles/reviewer.md, last modified 2025-12-05 12:00 UTC"
+    )
+    assert time.strftime("%H:%M", time.gmtime(stamp)) == "12:00"
+
+
+def test_the_re_anchor_line_says_a_consent_never_carries_over() -> None:
+    for needle in (
+        "A card states an intent, not the current state.",
+        "Reload the deferred tools you use (e.g. the hub's) before the first call.",
+        "A permission or an owner's consent given before a restart or compaction does not carry "
+        "over. Never write a consent to the card or the ledger as standing; if the ledger records "
+        "one, it names the sitting it was given in and reads as history, never as permission.",
+    ):
+        assert needle in roles.REANCHOR
 
 
 def test_the_hook_fires_on_every_source() -> None:
@@ -127,21 +200,35 @@ def test_the_hook_fires_on_every_source() -> None:
     assert all("matcher" not in entry for entry in hooks["hooks"]["SessionStart"])
 
 
-def test_a_long_card_is_cut_at_the_cap_and_says_so(tmp_path: Path, role) -> None:
+def test_a_long_card_is_cut_at_the_cap_and_says_where_the_rest_is(tmp_path: Path, role) -> None:
     repo = _repo(tmp_path)
     _card(repo, "x" * (roles.MAX_BODY_CHARS + 500) + "TAIL")
     role("reviewer")
     context = session_start.build_context(str(repo))
+    assert roles.MAX_BODY_CHARS == 6000
     assert "x" * roles.MAX_BODY_CHARS in context and "TAIL" not in context
     assert "x" * (roles.MAX_BODY_CHARS + 1) not in context
-    assert "(The card was cut at 4,000 characters" in context
+    assert (
+        "card truncated at 6000 of 6504 chars — read .agentic-forge/roles/reviewer.md for the "
+        "rest; restrictions after the cut still apply" in context
+    )
+
+
+def test_the_frontmatter_is_never_cut(tmp_path: Path, role) -> None:
+    """The cap applies to the body after parsing, so a long card keeps its restrictions."""
+    repo = _repo(tmp_path)
+    _card(repo, "---\nmain_thread_skills: false\n---\n" + "y" * (roles.MAX_BODY_CHARS + 10))
+    role("reviewer")
+    context = session_start.build_context(str(repo))
+    assert "card truncated at 6000 of 6010 chars" in context
+    assert "in this role, run a matching skill in a subagent" in context
 
 
 def test_a_card_at_the_cap_is_not_cut(tmp_path: Path, role) -> None:
     repo = _repo(tmp_path)
     _card(repo, "y" * roles.MAX_BODY_CHARS)
     role("reviewer")
-    assert "cut at" not in session_start.build_context(str(repo))
+    assert "card truncated" not in session_start.build_context(str(repo))
 
 
 def test_control_and_bidi_characters_are_dropped_from_the_body(tmp_path: Path, role) -> None:
@@ -160,20 +247,67 @@ def test_routing_note_off_still_injects_the_card(tmp_path: Path, monkeypatch, ro
     role("reviewer")
     monkeypatch.setenv("AGENTIC_FORGE_ROUTING_NOTE", "0")
     context = session_start.build_context(str(repo))
-    assert context.startswith("Role: reviewer") and "The card." in context
-    assert "WORKFLOWS" not in context and "subagent" not in context
+    assert _FIRST_LINE.match(context) and "The card." in context
+    assert "WORKFLOWS" not in context and "in this role, run" not in context
+
+
+# --- inject, ledger, also_read, handoff ----------------------------------------------------------
+
+
+def test_inject_compact_gives_only_the_first_line_and_a_pointer_before_a_compaction(
+    tmp_path: Path, role
+) -> None:
+    repo = _repo(tmp_path)
+    _card(repo, "---\ninject: compact\n---\nThe whole card.\n")
+    role("reviewer")
+    for source in ("startup", "resume", "clear"):
+        block = session_start.build_context(str(repo), source=source).split("\n\n", 1)[1]
+        lines = block.splitlines()
+        assert len(lines) == 2 and _FIRST_LINE.match(lines[0])
+        assert lines[1] == (
+            "This card is injected after a compaction only (inject: compact): read "
+            ".agentic-forge/roles/reviewer.md now, before acting."
+        )
+    after = session_start.build_context(str(repo), source="compact")
+    assert "The whole card." in after and roles.REANCHOR in after
 
 
 def test_ledger_and_handoff_pointers(tmp_path: Path, role) -> None:
     repo = _repo(tmp_path)
     (repo / "docs").mkdir()
     (repo / "docs" / "ledger.md").write_text("- row\n", encoding="utf-8")
-    _card(repo, "---\nledger: docs/ledger.md\nhandoff: board key roles/reviewer\n---\nBody.\n")
+    _card(repo, "---\nledger: docs/ledger.md\nhandoff: board:roles/reviewer\n---\nBody.\n")
     role("reviewer")
-    context = session_start.build_context(str(repo))
-    assert "Ledger: `docs/ledger.md`. Read it now, before acting." in context
-    assert "- row" not in context  # a pointer, never inlined
-    assert "Handoff: board key roles/reviewer" in context
+    for source in ("startup", "compact"):
+        context = session_start.build_context(str(repo), source=source)
+        assert "Ledger: `docs/ledger.md`. Read it now, before acting." in context
+        assert "- row" not in context  # a pointer only, without ledger_inline
+        assert "Handoff: board:roles/reviewer" in context
+
+
+def test_ledger_inline_copies_the_head_on_compact_only(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "ledger.md").write_text("ACTIVE ROW\n" + "z" * 100, encoding="utf-8")
+    _card(repo, "---\nledger: docs/ledger.md\nledger_inline: 20\n---\nBody.\n")
+    role("reviewer")
+    startup = session_start.build_context(str(repo), source="startup")
+    assert "ACTIVE ROW" not in startup
+    compact = session_start.build_context(str(repo), source="compact")
+    assert (
+        "Ledger head (this is a copy as of now; re-read the file before you write to it):\n"
+        "ACTIVE ROW\nzzzzzzzzz" in compact
+    )
+    assert "z" * 10 not in compact
+
+
+def test_ledger_inline_is_capped(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    _card(repo, "---\nledger: l.md\nledger_inline: 50000\n---\nB\n")
+    role("reviewer")
+    loaded = roles.load(repo)
+    assert loaded.role is not None and loaded.role.ledger_inline == roles.MAX_LEDGER_INLINE == 12000
+    assert any("ledger_inline is capped at 12000" in n for n in loaded.notices)
 
 
 def test_a_missing_ledger_is_named(tmp_path: Path, role) -> None:
@@ -183,13 +317,32 @@ def test_a_missing_ledger_is_named(tmp_path: Path, role) -> None:
     assert "ledger not found: docs/none.md" in session_start.build_context(str(repo))
 
 
+def test_also_read_lists_paths_and_board_keys(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "limits.md").write_text("x", encoding="utf-8")
+    _card(
+        repo,
+        "---\nalso_read: [docs/limits.md, docs/gone.md, 'board:fleet/standing-limits', "
+        "../outside.md]\n---\nBody.\n",
+    )
+    role("reviewer")
+    loaded = roles.load(repo)
+    assert any("also_read resolves outside this repository" in n for n in loaded.notices)
+    context = session_start.build_context(str(repo))
+    assert (
+        "Also read: `docs/limits.md`, `docs/gone.md` (not found), `board:fleet/standing-limits`."
+        in context
+    )
+
+
 def test_a_long_handoff_is_cut(tmp_path: Path, role) -> None:
     repo = _repo(tmp_path)
     _card(repo, f"---\nhandoff: \"{'h' * 300}\"\n---\nBody.\n")
     role("reviewer")
     loaded = roles.load(repo)
     assert loaded.role is not None and loaded.role.handoff is not None
-    assert len(loaded.role.handoff) == roles.MAX_HANDOFF_CHARS
+    assert len(loaded.role.handoff) == roles.MAX_LINE_CHARS
     assert any("handoff is longer than 200" in n for n in loaded.notices)
 
 
@@ -220,21 +373,22 @@ def test_skills_allow_names_only_those_skills(tmp_path: Path, role) -> None:
     assert "low-cost subagent" in context  # the delegation sentence stays
 
 
-def test_skills_deny_adds_a_sentence(tmp_path: Path, role) -> None:
+def test_skills_deny_is_advice(tmp_path: Path, role) -> None:
     repo = _repo(tmp_path)
     _card(repo, "---\nskills_deny:\n  - release\n  - pr-watch\n---\nBody.\n")
     role("reviewer")
     context = session_start.build_context(str(repo))
-    assert "This role never runs: `agentic-forge:release`, `agentic-forge:pr-watch`." in context
+    assert "This role should not run: `agentic-forge:release`, `agentic-forge:pr-watch`." in context
+    assert "never runs" not in context
     assert "invoke that skill rather than doing the work directly" in context
 
 
 def test_deny_wins_over_allow_and_an_empty_allow_runs_nothing() -> None:
-    both = roles.Role("r", "c", "", skills_allow=("develop", "release"), skills_deny=("release",))
+    both = roles.Role("r", "c", skills_allow=("develop", "release"), skills_deny=("release",))
     note = session_start.routing_note(role=both)
     assert "this role uses — `agentic-forge:develop` —" in note
-    assert "never runs: `agentic-forge:release`" in note
-    none = roles.Role("r", "c", "", skills_allow=())
+    assert "should not run: `agentic-forge:release`" in note
+    none = roles.Role("r", "c", skills_allow=())
     assert "This role runs no agentic-forge skill." in session_start.routing_note(role=none)
     assert "invoke" not in session_start.routing_note(role=none)
 
@@ -274,6 +428,12 @@ def test_the_skill_names_come_from_the_plugin() -> None:
         ("skills_allow: develop", "skills_allow"),
         ("handoff: [a, b]", "handoff"),
         ("ledger: /etc/passwd", "ledger"),
+        ("inject: sometimes", "inject"),
+        ("ledger_inline: lots", "ledger_inline"),
+        ("ledger_inline: true", "ledger_inline"),
+        ("also_read: docs/x.md", "also_read"),
+        ("also_read: ['board:has space']", "also_read"),
+        ("compact_keep: ../x.md", "compact_keep"),
     ],
 )
 def test_a_field_of_the_wrong_shape_is_ignored_with_a_notice(
@@ -296,7 +456,7 @@ def test_malformed_frontmatter_still_injects_the_body(tmp_path: Path, monkeypatc
     _card(repo, "---\nmain_thread_skills: [unclosed\n---\nThe body survives.\n")
     role("reviewer")
     out = _main(repo, monkeypatch, capsys)
-    context = out["hookSpecificOutput"]["additionalContext"]
+    context = _context(out)
     assert "The body survives." in context and "[unclosed" not in context
     assert "frontmatter could not be read, so it is ignored" in out["systemMessage"]
     assert "invoke that skill rather than doing the work directly" in context
@@ -309,20 +469,18 @@ def test_without_pyyaml_the_card_still_narrows(tmp_path: Path, monkeypatch, role
     _card(
         repo,
         "---\n# a comment\nmain_thread_skills: no\nskills_allow:\n  - develop\n  - 'code-review'\n"
-        "skills_deny: [release]\nhandoff: \"board: roles/x\"\n---\nBody.\n",
+        "skills_deny: [release]\nhandoff: \"board: roles/x\"\nledger_inline: 300\n"
+        "inject: compact\n---\nBody.\n",
     )
     role("reviewer")
     loaded = roles.load(repo)
     assert loaded.notices == ()
-    assert loaded.role == roles.Role(
-        name="reviewer",
-        card=".agentic-forge/roles/reviewer.md",
-        body="Body.",
-        main_thread_skills=False,
-        skills_allow=("develop", "code-review"),
-        skills_deny=("release",),
-        handoff="board: roles/x",
+    role_ = loaded.role
+    assert role_ is not None
+    assert (role_.main_thread_skills, role_.skills_allow, role_.skills_deny) == (
+        False, ("develop", "code-review"), ("release",)
     )
+    assert (role_.handoff, role_.ledger_inline, role_.inject) == ("board: roles/x", 300, "compact")
 
 
 def _example_role(tmp_path: Path, monkeypatch, *, yaml: bool) -> roles.Loaded:
@@ -330,7 +488,8 @@ def _example_role(tmp_path: Path, monkeypatch, *, yaml: bool) -> roles.Loaded:
         monkeypatch.setitem(sys.modules, "yaml", None)
     repo = _repo(tmp_path / ("yaml" if yaml else "plain"))
     example = _REPO / "docs" / "examples" / "roles" / "code-reviewer.md"
-    _card(repo, example.read_text(encoding="utf-8"), name="code-reviewer")
+    card = _card(repo, example.read_text(encoding="utf-8"), name="code-reviewer")
+    os.utime(card, (0, 0))
     return roles.load(repo, env={roles.ROLE_ENV: "code-reviewer"})
 
 
@@ -340,14 +499,20 @@ def test_the_documented_example_card_reads_the_same_with_and_without_pyyaml(
     """Comments, a flow list, a block list, a quoted string: one card, two readers, one role."""
     with_yaml = _example_role(tmp_path, monkeypatch, yaml=True)
     without = _example_role(tmp_path, monkeypatch, yaml=False)
-    assert with_yaml == without and with_yaml.notices == ()
-    role = with_yaml.role
-    assert role is not None and role.main_thread_skills is False
-    assert role.skills_allow == ("code-review", "security-review", "knowledge")
-    assert role.skills_deny == ("release", "pr-watch")
-    assert role.ledger == "docs/roles/code-reviewer-ledger.md" and not role.ledger_found
-    assert role.handoff == "board key roles/code-reviewer/handoff"
-    assert not role.cut and role.body.startswith("# Role: code-reviewer")
+    assert with_yaml.notices == () and without.notices == ()
+    assert with_yaml.role is not None and without.role is not None
+    a, b = with_yaml.role, without.role
+    fields = ("main_thread_skills", "skills_allow", "skills_deny", "inject", "handoff", "body")
+    assert [getattr(a, f) for f in fields] == [getattr(b, f) for f in fields]
+    assert [p.shown for p in a.also_read] == [p.shown for p in b.also_read]
+    assert a.main_thread_skills is False
+    assert a.skills_allow == ("code-review", "security-review", "knowledge")
+    assert a.skills_deny == ("release", "pr-watch")
+    assert a.ledger is not None and a.ledger.shown == "docs/roles/code-reviewer-ledger.md"
+    assert a.handoff == "board:roles/code-reviewer/handoff"
+    assert [p.shown for p in a.also_read] == ["docs/roles/standing-limits.md"]
+    assert a.compact_keep is not None and a.compact_keep.shown == "docs/roles/code-reviewer-keep.md"
+    assert not a.cut and a.body.startswith("# Role: code-reviewer")
 
 
 @pytest.mark.parametrize(
@@ -358,6 +523,8 @@ def test_the_documented_example_card_reads_the_same_with_and_without_pyyaml(
         ('"x"', "x"),
         ("a#b", "a#b"),  # no blank before '#': not a comment
         ("[a, b] # c", ["a", "b"]),
+        ("4000", 4000),
+        ("   # only a comment", None),  # empty, as in YAML: not an empty list
     ],
 )
 def test_the_simple_reader_drops_comments_as_yaml_does(value: str, expected: object) -> None:
@@ -382,7 +549,7 @@ def test_without_pyyaml_an_unreadable_block_is_reported(tmp_path: Path, monkeypa
     assert any("frontmatter could not be read" in n for n in loaded.notices)
 
 
-# --- refusals: name, directory, card, ledger -----------------------------------------------------
+# --- refusals: name, directory, card, pointers ---------------------------------------------------
 
 
 @pytest.mark.parametrize("name", ["Reviewer", "-x", "a/b", "../x", "a.b", "x" * 41, " reviewer"])
@@ -395,35 +562,88 @@ def test_an_invalid_role_name_is_refused_once_per_session(
     out = _main(repo, monkeypatch, capsys)
     assert "is not a role name" in out["systemMessage"]
     assert name.strip() not in out["systemMessage"].replace("reviewer", "")  # never echoed
-    assert out["hookSpecificOutput"]["additionalContext"].endswith(session_start.routing_note())
-    assert "Role:" not in out["hookSpecificOutput"]["additionalContext"]
+    assert _context(out).endswith(session_start.routing_note())
+    assert "Role:" not in _context(out)
     again = _main(repo, monkeypatch, capsys)  # same session: said once
     assert "systemMessage" not in again
 
 
-def test_a_missing_card_gives_a_notice_not_a_crash(tmp_path: Path, monkeypatch, capsys, role):
+def test_a_missing_card_keeps_the_first_line_and_says_why(
+    tmp_path: Path, monkeypatch, capsys, role
+) -> None:
     repo = _repo(tmp_path)
     role("ghost")
     out = _main(repo, monkeypatch, capsys)
-    assert "agentic-forge: role ghost: no card at .agentic-forge/roles/ghost.md." in (
-        out["systemMessage"]
+    assert out["systemMessage"] == (
+        "agentic-forge: role ghost: no card at .agentic-forge/roles/ghost.md."
     )
-    assert "Role:" not in out["hookSpecificOutput"]["additionalContext"]
+    assert "Role: ghost — card .agentic-forge/roles/ghost.md, not read: not found" in _context(out)
 
 
 @pytest.mark.parametrize("value", ["../outside", "/abs/roles", "~/roles"])
-def test_roles_dir_outside_the_repo_is_refused(tmp_path: Path, role, value: str) -> None:
+def test_a_repo_roles_dir_outside_the_repo_is_refused(tmp_path: Path, role, value: str) -> None:
     repo = _repo(tmp_path)
     _card(tmp_path, "Outside.\n", where="outside")
-    (repo / ".agentic-forge").mkdir(exist_ok=True)
-    (repo / ".agentic-forge" / "config.json").write_text(
-        json.dumps({"roles": {"dir": value}}), encoding="utf-8"
-    )
+    _config(repo, {"roles": {"dir": value}})
     role("reviewer")
     loaded = roles.load(repo)
     assert loaded.role is None and len(loaded.notices) == 1
     assert "roles.dir" in loaded.notices[0] and value not in loaded.notices[0]
-    assert "Outside." not in session_start.build_context(str(repo))
+    context = session_start.build_context(str(repo))
+    assert "Outside." not in context and "Role: reviewer — card not read: roles.dir" in context
+
+
+def test_a_user_level_absolute_roles_dir_is_allowed(tmp_path: Path, monkeypatch, role) -> None:
+    """Item 12: the user's own directory, with the trust of the user's own hooks."""
+    repo = _repo(tmp_path)
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    cards = tmp_path / "my-cards"
+    _card(repo, "Repo card.\n")
+    _card(repo, "Mine.\n", where=str(cards))
+    (tmp_path / "mine-ledger.md").write_text("x", encoding="utf-8")
+    (cards / "reviewer.md").write_text(
+        f"---\nledger: {tmp_path / 'mine-ledger.md'}\n---\nMine.\n", encoding="utf-8"
+    )
+    _config(home, {"roles": {"dir": str(cards)}})
+    _config(repo, {"roles": {"dir": "elsewhere"}})  # the user's wins
+    role("reviewer")
+    resolved = settings.resolve(repo)
+    assert resolved.roles_dir_user == str(cards) and resolved.roles_dir == "elsewhere"
+    context = session_start.build_context(str(repo))
+    assert f"Role: reviewer — card {cards.as_posix()}/reviewer.md, last modified" in context
+    assert "Mine." in context and "Repo card." not in context
+    assert "comes from your user-level roles directory" in context
+    assert f"Ledger: `{tmp_path / 'mine-ledger.md'}`. Read it now" in context
+
+
+def test_a_user_level_relative_roles_dir_stays_inside_the_repo(tmp_path: Path, monkeypatch, role):
+    repo = _repo(tmp_path)
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    _card(repo, "Team card.\n", where="team")
+    _config(home, {"roles": {"dir": "team"}})
+    role("reviewer")
+    assert "Team card." in session_start.build_context(str(repo))
+    _config(home, {"roles": {"dir": "../x"}})
+    assert roles.load(repo).role is None
+
+
+def test_a_linked_worktree_reads_the_main_checkouts_card(tmp_path: Path, role) -> None:
+    """Item 13: every worktree of a role sees one card, and its pointers, from the main checkout."""
+    main = _repo(tmp_path)
+    (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
+    (main / "docs").mkdir()
+    (main / "docs" / "ledger.md").write_text("x", encoding="utf-8")
+    _card(main, "---\nledger: docs/ledger.md\n---\nMain card.\n")
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    (worktree / ".git").write_text(f"gitdir: {main}/.git/worktrees/wt\n", encoding="utf-8")
+    _card(worktree, "Worktree copy.\n")
+    role("reviewer")
+    context = session_start.build_context(str(worktree))
+    assert "Main card." in context and "Worktree copy." not in context
+    assert "Ledger: `docs/ledger.md`. Read it now" in context
 
 
 def test_roles_dir_through_a_link_outside_the_repo_is_refused(tmp_path: Path, role) -> None:
@@ -434,21 +654,18 @@ def test_roles_dir_through_a_link_outside_the_repo_is_refused(tmp_path: Path, ro
     role("reviewer")
     loaded = roles.load(repo)
     assert loaded.role is None
-    assert loaded.notices == ("agentic-forge: roles.dir resolves outside this repository, so no "
-                              "role card is read.",)
+    assert loaded.notices == ("agentic-forge: role reviewer: roles.dir resolves outside this "
+                              "repository, so no role card is read.",)
 
 
 def test_roles_dir_moves_the_cards(tmp_path: Path, role) -> None:
     repo = _repo(tmp_path)
     _card(repo, "Moved.\n", where="team/roles")
-    (repo / ".agentic-forge").mkdir()
-    (repo / ".agentic-forge" / "config.json").write_text(
-        json.dumps({"roles": {"dir": "./team/roles/"}}), encoding="utf-8"
-    )
+    _config(repo, {"roles": {"dir": "./team/roles/"}})
     role("reviewer")
     assert settings.resolve(repo).roles_dir == "./team/roles/"
     context = session_start.build_context(str(repo))
-    assert "card from team/roles/reviewer.md" in context and "Moved." in context
+    assert "card team/roles/reviewer.md, last modified" in context and "Moved." in context
 
 
 def test_a_card_linked_outside_the_repo_is_refused(tmp_path: Path, monkeypatch, capsys, role):
@@ -459,7 +676,7 @@ def test_a_card_linked_outside_the_repo_is_refused(tmp_path: Path, monkeypatch, 
     os.symlink(secret, repo / _ROLES / "reviewer.md")
     role("reviewer")
     out = _main(repo, monkeypatch, capsys)
-    assert "the card resolves outside this repository" in out["systemMessage"]
+    assert "is not read: it resolves outside this repository" in out["systemMessage"]
     assert "SECRET OUTSIDE" not in json.dumps(out)
 
 
@@ -472,10 +689,15 @@ def test_a_card_linked_inside_the_repo_is_read(tmp_path: Path, role) -> None:
     assert "Version three." in session_start.build_context(str(repo))
 
 
-@pytest.mark.parametrize("kind", ["directory", "too-large", "not-utf8"])
-def test_a_card_that_is_not_a_readable_file_gives_a_notice(
-    tmp_path: Path, role, kind: str
-) -> None:
+@pytest.mark.parametrize(
+    ("kind", "why"),
+    [
+        ("directory", "not a regular file"),
+        ("too-large", "it is larger than 65536 bytes"),
+        ("not-utf8", "it is not UTF-8 text"),
+    ],
+)
+def test_an_unreadable_card_states_the_reason(tmp_path: Path, role, kind: str, why: str) -> None:
     repo = _repo(tmp_path)
     path = repo / _ROLES / "reviewer.md"
     path.parent.mkdir(parents=True)
@@ -487,8 +709,13 @@ def test_a_card_that_is_not_a_readable_file_gives_a_notice(
         path.write_bytes(b"\xff\xfe not text")
     role("reviewer")
     loaded = roles.load(repo)
-    assert loaded.role is None and len(loaded.notices) == 1
-    assert loaded.notices[0].startswith("agentic-forge: role reviewer: not read")
+    assert loaded.role is None
+    assert loaded.notices == (
+        f"agentic-forge: role reviewer: the card at .agentic-forge/roles/reviewer.md is not "
+        f"read: {why}.",
+    )
+    shown = ".agentic-forge/roles/reviewer.md"
+    assert loaded.header == f"Role: reviewer — card {shown}, not read: {why}"
 
 
 @pytest.mark.parametrize("ledger", ["../outside.md", "/tmp/ledger.md", "link/ledger.md"])
@@ -511,8 +738,8 @@ def test_load_never_raises(tmp_path: Path, monkeypatch, role) -> None:
     monkeypatch.setattr(roles, "_load", boom)
     role("reviewer")
     loaded = roles.load(_repo(tmp_path))
-    assert loaded == roles.Loaded(notices=("agentic-forge: role reviewer: not loaded "
-                                           "(RuntimeError).",))
+    assert loaded.notices == ("agentic-forge: role reviewer: not loaded (RuntimeError).",)
+    assert roles.render(loaded) == "Role: reviewer — card not read (RuntimeError)"
 
 
 def test_the_role_notice_is_said_once_per_session(tmp_path: Path, monkeypatch, capsys, role):
@@ -523,21 +750,135 @@ def test_the_role_notice_is_said_once_per_session(tmp_path: Path, monkeypatch, c
     assert "no agentic-forge skill called nope" in first["systemMessage"]
     second = _main(repo, monkeypatch, capsys, sid="a", source="compact")
     assert "systemMessage" not in second
-    assert "Body." in second["hookSpecificOutput"]["additionalContext"]  # the card comes back
+    assert "Body." in _context(second)  # the card comes back
     third = _main(repo, monkeypatch, capsys, sid="b")
     assert "nope" in third["systemMessage"]
+
+
+# --- the main session only (item 5) --------------------------------------------------------------
+
+
+def test_a_session_started_as_an_agent_gets_no_card(tmp_path: Path, monkeypatch, capsys, role):
+    repo = _repo(tmp_path)
+    _card(repo, "---\nskills_allow: [nope]\nmain_thread_skills: false\n---\nThe card.\n")
+    role("reviewer")
+    out = _main(repo, monkeypatch, capsys, agent_type="agentic-forge:reviewer")
+    assert _context(out) == session_start.routing_note()  # the plain note, no role block
+    assert "systemMessage" not in out  # no role notices either
+    assert pre_compact.instructions({"cwd": str(repo), "agent_type": "reviewer"}) == ""
+    # an empty agent_type is the main session
+    assert "The card." in _context(_main(repo, monkeypatch, capsys, sid="s2", agent_type=""))
+
+
+def test_without_role_strips_only_the_role() -> None:
+    assert roles.without_role({"AGENTIC_FORGE_ROLE": "x", "PATH": "/bin"}) == {"PATH": "/bin"}
+
+
+@pytest.mark.parametrize("deliberate", [None, {"AGENTIC_FORGE_ROLE": "coordinator"}])
+def test_a_claude_the_plugin_starts_does_not_inherit_the_role(
+    monkeypatch, deliberate: dict | None
+) -> None:
+    """The PR watcher's fixer and the eval runners go through claude_cli_runner: they must not carry
+    the launching window's role, unless a harness passes one in `env` on purpose."""
+    captured: dict = {}
+
+    class _Done:
+        stdout = '{"result": "OK"}'
+
+    def fake_run(cmd: list[str], **kw: object) -> _Done:
+        captured.update(kw)
+        return _Done()
+
+    monkeypatch.setenv(roles.ROLE_ENV, "inherited")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    agent_eval.claude_cli_runner(env=deliberate)("SYS", "P", Path("/tmp"))
+    env = captured["env"]
+    if deliberate is None:
+        assert roles.ROLE_ENV not in env and "PATH" in env
+    else:
+        assert env[roles.ROLE_ENV] == "coordinator"
+
+
+def test_the_activation_runners_strip_the_inherited_role() -> None:
+    source = (_REPO / "dev" / "run_activation_evals.py").read_text(encoding="utf-8")
+    assert source.count("env={**roles.without_role(os.environ), **env}") == 2
+    assert "env={**os.environ" not in source
+
+
+# --- PreCompact ----------------------------------------------------------------------------------
+
+
+def _pre_compact(repo: Path, monkeypatch, capsys, **extra: object) -> str:
+    payload = {"cwd": str(repo), "session_id": "pc", "trigger": "auto", **extra}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    assert pre_compact.main() == 0
+    return capsys.readouterr().out
+
+
+def test_pre_compact_prints_nothing_without_a_role(tmp_path: Path, monkeypatch, capsys) -> None:
+    repo = _repo(tmp_path)
+    _card(repo, "Body.\n")
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    assert _pre_compact(repo, monkeypatch, capsys) == ""
+
+
+def test_pre_compact_prints_the_instruction_for_a_role(tmp_path: Path, monkeypatch, capsys, role):
+    repo = _repo(tmp_path)
+    _card(repo, "Body.\n")
+    role("reviewer")
+    out = _pre_compact(repo, monkeypatch, capsys)
+    assert out == roles.COMPACT_INSTRUCTION + "\n"
+    assert out.startswith(
+        "Do not copy the role card, the ledger or the also_read files into the summary: they are "
+        "re-read from disk after compaction. Keep: the open work units and their next steps, "
+        "commitments made this sitting and to whom, facts agreed this turn that are not yet on "
+        "disk. Do not carry any permission or owner's consent forward as standing."
+    )
+
+
+def test_pre_compact_adds_the_compact_keep_file_capped(tmp_path: Path, monkeypatch, capsys, role):
+    repo = _repo(tmp_path)
+    (repo / "keep.md").write_text("KEEP " + "k" * 5000, encoding="utf-8")
+    _card(repo, "---\ncompact_keep: keep.md\n---\nBody.\n")
+    role("reviewer")
+    out = _pre_compact(repo, monkeypatch, capsys)
+    assert "Also keep, from keep.md (cut at 4000 characters):\nKEEP kkk" in out
+    kept = out.split("characters):\n", 1)[1].rstrip("\n")
+    assert len(kept) == roles.MAX_KEEP_CHARS
+    assert len(out) <= 10000
+
+
+def test_pre_compact_with_a_missing_card_still_instructs(tmp_path: Path, monkeypatch, capsys, role):
+    role("ghost")
+    assert _pre_compact(_repo(tmp_path), monkeypatch, capsys).startswith("Do not copy")
+
+
+def test_pre_compact_fails_open(tmp_path: Path, monkeypatch, capsys, role) -> None:
+    def boom(*_a: object, **_k: object) -> str:
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(roles, "compact_instructions", boom)
+    role("reviewer")
+    assert _pre_compact(_repo(tmp_path), monkeypatch, capsys) == ""  # nothing for the summary
+    monkeypatch.setattr(sys, "stdin", io.StringIO("not json"))
+    assert pre_compact.main() == 0
+
+
+def test_pre_compact_is_registered_without_a_matcher() -> None:
+    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    (group,) = hooks["PreCompact"]
+    assert "matcher" not in group
+    assert "hooks/scripts/pre_compact.py" in group["hooks"][0]["command"]
 
 
 # --- settings, smoke, Tier-1b --------------------------------------------------------------------
 
 
 def test_roles_dir_defaults_and_survives_an_unvalidated_value(tmp_path: Path, monkeypatch) -> None:
-    assert settings.resolve(tmp_path, env={}).roles_dir == ".agentic-forge/roles"
+    resolved = settings.resolve(tmp_path, env={})
+    assert resolved.roles_dir == ".agentic-forge/roles" and resolved.roles_dir_user is None
     monkeypatch.setitem(sys.modules, "jsonschema", None)
-    (tmp_path / ".agentic-forge").mkdir()
-    (tmp_path / ".agentic-forge" / "config.json").write_text(
-        json.dumps({"roles": {"dir": 7}}), encoding="utf-8"
-    )
+    _config(tmp_path, {"roles": {"dir": 7}})
     assert settings.resolve(tmp_path, env={}).roles_dir == ".agentic-forge/roles"
 
 
@@ -590,8 +931,6 @@ def _flat(path: Path) -> str:
 
 @pytest.mark.parametrize("yaml", [True, False])
 def test_the_patterns_card_template_loads_as_documented(tmp_path: Path, monkeypatch, yaml: bool):
-    import re
-
     text = (PLUGIN / "patterns" / "fleet-coordination.md").read_text(encoding="utf-8")
     template = re.search(r"```markdown\n(.*?)```", text, re.DOTALL)
     assert template is not None
@@ -601,10 +940,18 @@ def test_the_patterns_card_template_loads_as_documented(tmp_path: Path, monkeypa
     _card(repo, template.group(1), name="reviewer")
     loaded = roles.load(repo, env={roles.ROLE_ENV: "reviewer"})
     assert loaded.notices == () and loaded.role is not None
-    assert loaded.role.main_thread_skills is False
-    assert loaded.role.skills_allow == ("code-review",) and loaded.role.skills_deny == ("release",)
-    assert loaded.role.ledger == "docs/roles/reviewer-ledger.md"
-    assert loaded.role.handoff == "board key roles/reviewer/handoff"
+    role_ = loaded.role
+    assert role_.main_thread_skills is False and role_.inject == "always"
+    assert role_.skills_allow == ("code-review",) and role_.skills_deny == ("release",)
+    assert role_.ledger is not None and role_.ledger.shown == "docs/roles/reviewer-ledger.md"
+    assert role_.ledger_inline == 3000
+    assert [p.shown for p in role_.also_read] == [
+        "docs/roles/standing-limits.md", "board:fleet/standing-limits"
+    ]
+    assert role_.handoff == "board:roles/reviewer/handoff"
+    assert role_.compact_keep is not None
+    assert role_.compact_keep.shown == "docs/roles/reviewer-keep.md"
+    assert "**Consent is never standing.**" in role_.body
 
 
 @pytest.mark.parametrize(
@@ -614,23 +961,37 @@ def test_the_patterns_card_template_loads_as_documented(tmp_path: Path, monkeypa
         "`AGENTIC_FORGE_ROLE=<name>`",
         "**What is not mine, and whose it is.**",
         "**Hard rules, with where each came from.**",
+        "Only the role itself writes its ledger.",
+        "The ledger can only narrow too",
+        "does not carry over. Never write a consent to the card or the ledger as standing; if the "
+        "ledger records one, it names the sitting it was given in and reads as history, never as "
+        "permission.",
         "**Few active rows.**",
         "**A ranked next list.**",
         "**A self-check stamp.**",
         "**A size cap.**",
-        "the **hub session id** and the **cursor**",
-        "including any a hook has already marked read",
-        "walk the new mailbox from zero",
-        "Keep the old id-and-cursor pair",
+        "Key the cursor by the actual hub session id",
+        "On an identity change the previous cursor is invalid",
+        "fetch the historical ids you need explicitly",
+        "so unread is not a work ledger",
+        "The profile cannot establish hub identity or grant permission",
         "**Advance the cursor only after handling** a message",
         "### Nobody waits silently",
-        "A hub message does **not** start a turn in an idle window",
-        "re-arms its own wake-up on every turn",
+        "Keep exactly one wake-up armed — unless this turn's instructions or the fleet's own rule "
+        "say not to arm (a host waker that types turns into idle windows).",
+        "A hub message does not start a turn in an idle window.",
+        "Describe the wake mechanisms you have; none is guaranteed by this profile.",
         "The card can only **narrow**",
     ],
 )
 def test_the_fleet_pattern_teaches_role_sessions(needle: str) -> None:
     assert needle in _flat(PLUGIN / "patterns" / "fleet-coordination.md")
+
+
+def test_the_fleet_pattern_no_longer_says_re_arm_every_turn() -> None:
+    assert "re-arms its own wake-up on every turn" not in _flat(
+        PLUGIN / "patterns" / "fleet-coordination.md"
+    )
 
 
 def test_the_configuration_doc_says_what_a_role_does_and_does_not() -> None:
@@ -642,12 +1003,32 @@ def test_the_configuration_doc_says_what_a_role_does_and_does_not() -> None:
         "**The card can only narrow.**",
         "`role <name>: no card at <path>`",
         "in this role, run a matching skill in a subagent, not in the main thread",
+        "This role should not run",
+        "`AGENTIC_FORGE_ROLE=` clears it",
+        "main checkout",
+        "PreCompact",
+        "no role set (AGENTIC_FORGE_ROLE is empty)",
     ):
         assert needle in text, needle
     assert "AGENTIC_FORGE_ROLE=<name>" in _flat(_REPO / "README.md")
 
 
-def test_the_re_anchor_line_is_the_adrs() -> None:
+def test_the_adr_records_the_field_review() -> None:
     adr = _flat(_REPO / "docs" / "architecture" / "decisions" / "0118-role-profiles.md")
-    assert roles.REANCHOR in adr
+    assert "## Field review (2026-12-05)" in adr
     assert "Status: Accepted (implemented" in adr
+    assert roles.COMPACT_INSTRUCTION in adr
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "skills_allow:   # to be decided\nmain_thread_skills: false",
+        "skills_allow:\n  - develop\n  - 'code-review'  # a note\nskills_deny: [release]",
+        "ledger_inline: 300\nhandoff: board:roles/x\ninject: compact",
+        "also_read: []\nskills_deny:",
+    ],
+)
+def test_the_simple_reader_agrees_with_pyyaml(block: str) -> None:
+    yaml = pytest.importorskip("yaml")
+    assert roles._parse_simple(block) == yaml.safe_load(block)

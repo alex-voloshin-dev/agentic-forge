@@ -232,13 +232,13 @@
     "roles": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Role sessions (ADR 0118): a session started with AGENTIC_FORGE_ROLE=<name> gets the card <roles.dir>/<name>.md injected at every SessionStart. Nothing here is read when no role is set.",
+      "description": "Role sessions (ADR 0118): a session started with AGENTIC_FORGE_ROLE=<name> gets the card <roles.dir>/<name>.md injected at every SessionStart. With no role set, the directory is only listed, to say once that cards exist.",
       "properties": {
         "dir": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200,
-          "description": "Directory of the role cards, relative to the session's directory. Default .agentic-forge/roles. It must be relative and resolve inside the repository (checked in code when a role is set, not by a pattern here, so a bad value cannot drop the whole file); otherwise no card is read and the session is told once."
+          "description": "Directory of the role cards. Default .agentic-forge/roles. In a repo file: relative to the main checkout's root and resolving inside it. In the user-level file it may also be absolute (or ~/...), and then it wins over the repo's. Checked in code when a role is set, not by a pattern here, so a bad value cannot drop the whole file; a bad value means no card is read and the session is told once."
         }
       }
     }

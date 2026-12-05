@@ -28,7 +28,7 @@ sys.path.insert(0, str(_REPO_ROOT / "plugin" / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _eval_cli  # noqa: E402
-from agentic_forge import activation, models  # noqa: E402
+from agentic_forge import activation, models, roles  # noqa: E402
 from agentic_forge.agent_eval import Runner  # noqa: E402
 
 # The tools a real session has when deciding whether to reach for a skill or just do the work. The
@@ -54,7 +54,7 @@ def _cli_runner(
         try:
             done = subprocess.run(
                 cmd, cwd=str(workdir), capture_output=True, text=True, timeout=timeout,
-                env={**os.environ, **env},
+                env={**roles.without_role(os.environ), **env},
             )
         except subprocess.TimeoutExpired as exc:
             # A session that ran out of `timeout` counts as a miss unless it had already invoked
@@ -86,7 +86,8 @@ def _why_runner(
         if model:
             cmd += ["--model", model]
         done = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, env={**os.environ, **env}
+            cmd, capture_output=True, text=True, timeout=timeout,
+            env={**roles.without_role(os.environ), **env},
         )
         try:
             data = json.loads(done.stdout)

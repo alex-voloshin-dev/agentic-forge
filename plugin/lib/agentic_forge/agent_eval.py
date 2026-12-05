@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import benchmark, gate
+from . import benchmark, gate, roles
 from .evals import EvalsError, checked_fixture, eval_case_problems, fixture_dest, load_evals
 from .frontmatter import parse as parse_frontmatter
 
@@ -1208,7 +1208,9 @@ def claude_cli_runner(
                     text=True,
                     check=True,
                     timeout=call_timeout,
-                    env={**os.environ, **(env or {})},
+                    # A session we start does not inherit the launching window's role; a
+                    # caller that means one passes it in `env` (ADR 0118, field review item 5).
+                    env={**roles.without_role(os.environ), **(env or {})},
                 )
             except subprocess.CalledProcessError as exc:
                 dead = session_outcome(_decoded(exc.stdout))

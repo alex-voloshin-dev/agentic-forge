@@ -304,10 +304,12 @@ def test_audit_log_bad_stdin_safe(monkeypatch) -> None:
 def test_hooks_json_registers_all_events() -> None:
     raw = (_REPO / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8")
     hooks = json.loads(raw)["hooks"]
-    assert set(hooks) == {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"}
+    assert set(hooks) == {
+        "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact"
+    }
     _scripts = (
         "security.py", "commit_gate.py", "budget.py", "audit_log.py", "session_start.py",
-        "pre_router.py", "role_scope.py",
+        "pre_router.py", "role_scope.py", "pre_compact.py",
     )
 
     def scripts_for(event: str, matcher: str | None) -> set[str]:
@@ -323,6 +325,8 @@ def test_hooks_json_registers_all_events() -> None:
     # blob) — a script moved to the wrong event/matcher would now fail.
     assert scripts_for("UserPromptSubmit", None) == {"pre_router.py"}  # ADR 0089
     assert scripts_for("SessionStart", None) == {"session_start.py"}
+    assert scripts_for("PreCompact", None) == {"pre_compact.py"}  # ADR 0118
+    assert all("matcher" not in group for group in hooks["PreCompact"])  # manual and auto
     assert scripts_for("PreToolUse", "Bash") == {"security.py", "commit_gate.py"}
     assert scripts_for("PreToolUse", "Task") == {"budget.py"}
     # ADR 0106: every tool but the three read tools, MCP tools and future tools included.

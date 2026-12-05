@@ -48,15 +48,16 @@ SKILL_ROUTING_NOTE = _ROUTING_LEAD + _MATCH_ANY + _INVOKE + _TAIL
 
 # How a role card narrows the note (ADR 0118). Advisory, as the field asked: nothing here blocks a
 # skill. `main_thread_skills: false` replaces the invoke clause; `skills_allow` replaces the list
-# of examples with the skills the role uses; `skills_deny` adds a sentence. Without a role, or with
-# a card that narrows nothing, the note is SKILL_ROUTING_NOTE byte for byte.
+# of examples with the skills the role uses; `skills_deny` adds a sentence, worded as the advice it
+# is ("should not", field review item 11). Without a role, or with a card that narrows nothing, the
+# note is SKILL_ROUTING_NOTE byte for byte.
 _IN_A_SUBAGENT = "in this role, run a matching skill in a subagent, not in the main thread"
 _MATCH_ALLOWED = (
     "When a request matches the description of one of the agentic-forge skills this role uses — "
     "{skills} — "
 )
 _NO_SKILLS = "This role runs no agentic-forge skill."
-_DENIED = " This role never runs: {skills}."
+_DENIED = " This role should not run: {skills}."
 
 # Item 6 of the field queue (ADR 0113, amended 2026-11-27): a fleet found that setting a cheaper
 # subagent model made each delegation cheaper but started none — eleven sessions over two weeks did
@@ -98,18 +99,26 @@ def routing_note(pattern: Path = _DELEGATION_PATTERN, *, role: roles.Role | None
     return f"{_routing_sentences(role)} {DELEGATION_SENTENCE.format(pattern=pattern)}"
 
 
-def build_context(cwd: str) -> str:
+def _is_agent(agent_type: object) -> bool:
+    """A payload with an ``agent_type`` is a session started as an agent (``claude --agent``), not
+    the main session a role card is for (ADR 0118, field review item 5)."""
+    return isinstance(agent_type, str) and bool(agent_type.strip())
+
+
+def build_context(cwd: str, *, source: str = "startup", agent_type: object = None) -> str:
     """The ``additionalContext`` to inject for repo ``cwd``.
 
     The routing note goes first, whether or not the repo has a knowledge vault, unless
     ``routing_note.enabled`` is off (``AGENTIC_FORGE_ROUTING_NOTE=0`` — the switch its own A/B uses,
-    ADR 0091). The role card of a session started with ``AGENTIC_FORGE_ROLE`` comes next, whether
-    or not the note is on: that switch covers the note only (ADR 0118). The vault map follows when
-    there is one. With no role set the output is what it was before roles existed."""
-    role = roles.load(cwd).role
+    ADR 0091). The role block of a session started with ``AGENTIC_FORGE_ROLE`` comes next, whether
+    or not the note is on: that switch covers the note only (ADR 0118). ``source`` is the
+    SessionStart source (a card with ``inject: compact`` is injected whole on ``compact`` only), and
+    a session with an ``agent_type`` gets no role block. The vault map follows when there is one.
+    With no role set the output is what it was before roles existed."""
+    loaded = roles.Loaded() if _is_agent(agent_type) else roles.load(cwd, source=source)
     summary = vault.session_summary(cwd)
-    note = routing_note(role=role) if settings.resolve(cwd).routing_note_enabled else ""
-    card = roles.render(role) if role is not None else ""
+    note = routing_note(role=loaded.role) if settings.resolve(cwd).routing_note_enabled else ""
+    card = roles.render(loaded, source=source)
     parts = [p for p in (note, card, summary) if p.strip()]
     return "\n\n".join(parts)
 
@@ -141,10 +150,13 @@ def outside_vault_notice(cwd: str, session_id: str | None) -> str:
     return ""
 
 
-def role_notice(cwd: str, session_id: str | None) -> str:
+def role_notice(cwd: str, session_id: str | None, *, agent_type: object = None) -> str:
     """What is wrong with this session's role, if anything — the FIRST time this session, then "".
-    An invalid name, a card that is missing or not read, frontmatter that was ignored: the role
-    block itself is injected at every start, but these are said once (ADR 0118)."""
+    An invalid name, a card that is missing or not read, frontmatter that was ignored, a role left
+    unset while cards exist: the role block itself is injected at every start, but these are said
+    once (ADR 0118). Not to a session started as an agent, which gets no card."""
+    if _is_agent(agent_type):
+        return ""
     notices = roles.load(cwd).notices
     if notices and diagnostics.once_per_session(cwd, _ROLE_MARKER, session_id):
         return "\n".join(notices)
@@ -158,6 +170,8 @@ def main() -> int:
         payload = json.load(sys.stdin)
         cwd = str(payload.get("cwd") or ".")
         session_id = payload.get("session_id")
+        source = str(payload.get("source") or "startup")
+        agent_type = payload.get("agent_type")
         # Once-per-session log rotation (size-bounded; never raises) — the natural place for it:
         # cheap here, and the per-event hooks stay pure appends. The diagnostics log gets the
         # audit log's bounds: every hook crash is recorded regardless of the toggle now, so it
@@ -187,8 +201,9 @@ def main() -> int:
         # just been spent, or a repo could hide warnings about itself (ADR 0102).
         context = ""
         try:
-            notice = "\n\n".join(n for n in (notice, role_notice(cwd, session_id)) if n)
-            context = build_context(cwd)
+            role_said = role_notice(cwd, session_id, agent_type=agent_type)
+            notice = "\n\n".join(n for n in (notice, role_said) if n)
+            context = build_context(cwd, source=source, agent_type=agent_type)
         except Exception as exc:
             crash = diagnostics.hook_crash(
                 cwd, "session-start", exc, session_id=session_id, severity="minor", type_only=True
