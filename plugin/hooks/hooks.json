@@ -33,7 +33,7 @@
         ]
       },
       {
-        "matcher": "Task|Agent",
+        "matcher": "Task|Agent|collaborationspawn_agent",
         "hooks": [
           {
             "type": "command",
