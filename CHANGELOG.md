@@ -7,6 +7,20 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Fixed
+
+- **The subagent budget counts spawns again** (ADR 0019). Claude Code renamed the subagent tool from `Task` to
+  `Agent`, and the budget hook was registered on the matcher `Task` and counted only a `tool_name` of `Task`, so on
+  current Claude Code it never ran: `subagent_budget.soft` (25) never warned and `subagent_budget.hard` (50) never
+  blocked. One maintainer's audit log has 158 `Agent` calls and no `Task` call since 2026-11-02. Now the tool names
+  live in one place, `guardrails.SUBAGENT_TOOLS` = `Task`, `Agent`, `spawn_agent`, and `budget.py` counts a call to
+  any of them; every other tool is ignored and never touches the counter. The hook is registered on the matcher
+  `Task|Agent`: plain names joined by `|`, which Claude Code reads as an exact list of tool names. `Task` stays for
+  older Claude Code versions. Codex CLI, which installs this plugin from the same marketplace, compiles a matcher as
+  a regex and accepts `Agent` as its alias for its own `spawn_agent` tool, so the same entry loads there and its
+  payload's `spawn_agent` is counted. A test holds the matcher to plain names and `|`, and the hook smoke now spawns
+  with `Agent`.
+
 ## [2026.12.1] - 2026-12-05
 
 ### Added

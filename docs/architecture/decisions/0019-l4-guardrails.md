@@ -67,3 +67,20 @@ L4 generalises that pattern to runtime guardrails on tool use.
 - `hooks.json` valid; Tier-0 + full gate green; independent adversarial review clean.
 - Docs: this ADR, `docs/architecture/guardrails.md`, and overview / roadmap / CLAUDE / meta-core
   updated; CHANGELOG entries per step.
+
+## Amendment 2026-12-06: the subagent tool is `Agent`
+
+**The gap.** Claude Code renamed the subagent tool from `Task` to `Agent`. The budget hook was registered on the
+matcher `Task` and counted only a `tool_name` of `Task`, so on current Claude Code it never ran and neither cap ever
+fired. One maintainer's audit log has 158 `Agent` calls and no `Task` call since 2026-11-02.
+
+- **The names, in one place.** `guardrails.SUBAGENT_TOOLS` holds `Task` (older Claude Code), `Agent` (current Claude
+  Code) and `spawn_agent` (Codex CLI, which installs this plugin from the same marketplace). `budget.py` counts a call
+  to any of them and ignores every other tool without touching the counter.
+- **The matcher is `Task|Agent`.** Plain tool names joined by `|` and nothing else. Claude Code reads such a matcher
+  as an exact list of names; Codex CLI compiles a matcher as a regex, where plain alternation is the same list, and
+  takes `Agent` as its alias for `spawn_agent`. A look-around or any other regex syntax could read differently on the
+  two hosts, so a test holds the matcher to names and `|`.
+- **Left alone.** Skill and pattern prose that says a skill delegates "via the `Task` tool" names the tool
+  generically, and Claude Code's documentation still gives `Task` as its former name. Whether `Task` in a skill's
+  `allowed-tools` still grants `Agent` is not checked here; it is a separate question from the budget.

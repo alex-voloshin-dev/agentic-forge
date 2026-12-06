@@ -56,7 +56,7 @@ PAYLOADS: dict[str, dict[str, object]] = {
     "security.py": {"hook_event_name": "PreToolUse", **_BASH},
     "commit_gate.py": {"hook_event_name": "PreToolUse", **_BASH},
     "merge_preflight.py": {"hook_event_name": "PreToolUse", **_BASH},
-    "budget.py": {"hook_event_name": "PreToolUse", "tool_name": "Task",
+    "budget.py": {"hook_event_name": "PreToolUse", "tool_name": "Agent",
                   "tool_input": {"prompt": "smoke", "subagent_type": "Explore"}},
     "audit_log.py": {"hook_event_name": "PostToolUse", **_BASH, **_POST},
     "pr_created.py": {"hook_event_name": "PostToolUse", **_BASH, **_POST},

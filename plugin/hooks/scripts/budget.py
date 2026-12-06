@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Budget guardrail hook (PreToolUse on Task): cap subagent spawns per session (ADR 0019).
+"""Budget guardrail hook (PreToolUse on Task|Agent): cap subagent spawns per session (ADR 0019).
 
-Counts `Task` spawns in a per-session counter file; warns over a soft cap (exit 0, the warning as
-JSON `systemMessage` + `additionalContext` — stderr from an exit-0 hook reaches nobody) and blocks
-over a hard cap (exit 2, reason on stderr). Caps come from the plugin settings
-(`subagent_budget.soft`/`.hard`, overridable via AGENTIC_FORGE_SUBAGENT_SOFT/HARD — ADR 0041).
-Fails OPEN on any internal error.
+Counts subagent spawns — a call to any tool in `guardrails.SUBAGENT_TOOLS` (`Agent` on current
+Claude Code, `Task` on older versions, `spawn_agent` on Codex CLI) — in a per-session counter file;
+warns over a soft cap (exit 0, the warning as JSON `systemMessage` + `additionalContext` — stderr
+from an exit-0 hook reaches nobody) and blocks over a hard cap (exit 2, reason on stderr). Caps
+come from the plugin settings (`subagent_budget.soft`/`.hard`, overridable via
+AGENTIC_FORGE_SUBAGENT_SOFT/HARD — ADR 0041). Fails OPEN on any internal error.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ from agentic_forge import diagnostics, guardrails, settings  # noqa: E402
 def decide(
     payload: dict[str, Any], *, soft: int | None = None, hard: int | None = None
 ) -> guardrails.Decision:
-    if payload.get("tool_name") != "Task":
+    tool = payload.get("tool_name")
+    if not isinstance(tool, str) or tool not in guardrails.SUBAGENT_TOOLS:
         return guardrails.ALLOW
     # caps from settings (defaults < config file < env) unless the caller passed them explicitly
     if soft is None or hard is None:

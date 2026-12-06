@@ -124,6 +124,12 @@ def _budget_count(tmp: Path) -> str:
     return counters[0].read_text(encoding="utf-8").strip()
 
 
+def test_the_budget_payload_spawns_with_the_current_tool_name() -> None:
+    """Claude Code calls the subagent tool `Agent`; a smoke on `Task` alone hid that the budget
+    never counted a spawn on it. `_budget_count` below then proves the hook counts this payload."""
+    assert hook_smoke.PAYLOADS["budget.py"]["tool_name"] == "Agent"
+
+
 def test_the_budget_counter_is_in_the_runs_own_scratch_directory(tmp_path: Path) -> None:
     assert _budget_count(tmp_path) == "1"
     assert _budget_count(tmp_path) == "2"  # same scratch, same session: it does count
