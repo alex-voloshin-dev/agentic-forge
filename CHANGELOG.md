@@ -9,17 +9,23 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ### Fixed
 
-- **The subagent budget counts spawns again** (ADR 0019). Claude Code renamed the subagent tool from `Task` to
-  `Agent`, and the budget hook was registered on the matcher `Task` and counted only a `tool_name` of `Task`, so on
-  current Claude Code it never ran: `subagent_budget.soft` (25) never warned and `subagent_budget.hard` (50) never
-  blocked. One maintainer's audit log has 158 `Agent` calls and no `Task` call since 2026-11-02. Now the tool names
-  live in one place, `guardrails.SUBAGENT_TOOLS` = `Task`, `Agent`, `spawn_agent`, and `budget.py` counts a call to
-  any of them; every other tool is ignored and never touches the counter. The hook is registered on the matcher
-  `Task|Agent`: plain names joined by `|`, which Claude Code reads as an exact list of tool names. `Task` stays for
-  older Claude Code versions. Codex CLI, which installs this plugin from the same marketplace, compiles a matcher as
-  a regex and accepts `Agent` as its alias for its own `spawn_agent` tool, so the same entry loads there and its
-  payload's `spawn_agent` is counted. A test holds the matcher to plain names and `|`, and the hook smoke now spawns
-  with `Agent`.
+- **The subagent budget counts spawns again** (ADR 0019). "In version 2.1.63, the Task tool was renamed to Agent"
+  ([Claude Code docs](https://code.claude.com/docs/en/sub-agents)). The budget hook was registered on the matcher
+  `Task` and counted only a `tool_name` of `Task`, so on current Claude Code it never counted a spawn:
+  `subagent_budget.soft` (25) never warned and `subagent_budget.hard` (50) never blocked. The docs do not name the hook payload's `tool_name`; one
+  maintainer's local audit log has 158 `Agent` calls and no `Task` call since 2026-11-02. Now the names live in one
+  place, `guardrails.SUBAGENT_TOOLS` = `Task`, `Agent`, `spawn_agent`, `collaborationspawn_agent`, and `budget.py`
+  counts a call whose `tool_name` is exactly one of them; every other tool is ignored and never touches the counter.
+  The hook is registered on the matcher `Task|Agent|collaborationspawn_agent`: plain names joined by `|`, which Claude
+  Code documents as an exact list of tool names. `Task` stays for Claude Code before 2.1.63. The two Codex CLI names
+  are there because Codex was observed installing this plugin on one machine (codex-cli 0.173.0, `codex plugin
+  list`, 2026-12-06). Per openai/codex source at rust-v0.173.0, Codex treats a pattern of only `[A-Za-z0-9_|]` as an
+  exact list split on `|` (hooks/src/engine/matcher.rs:12-22); a `spawn_agent` call in the default or
+  `multi_agent_v1` namespace reaches a hook as `spawn_agent` with the matcher alias `Agent`
+  (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52), and one in multi-agent v2's
+  `collaboration` namespace as the flat `collaborationspawn_agent`, with no alias (core/src/tools/mod.rs:53-67).
+  None of this was exercised against a live Codex here. A test holds the matcher to plain names and `|`, and the
+  hook smoke now spawns with `Agent`.
 
 ## [2026.12.1] - 2026-12-05
 

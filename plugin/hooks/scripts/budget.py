@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Budget guardrail hook (PreToolUse on Task|Agent): cap subagent spawns per session (ADR 0019).
+"""Budget guardrail hook (PreToolUse on the subagent tool): cap spawns per session (ADR 0019).
 
-Counts subagent spawns — a call to any tool in `guardrails.SUBAGENT_TOOLS` (`Agent` on current
-Claude Code, `Task` on older versions, `spawn_agent` on Codex CLI) — in a per-session counter file;
+Counts subagent spawns — a call to any tool in `guardrails.SUBAGENT_TOOLS` (`Agent` on Claude Code
+2.1.63+, `Task` before; the Codex CLI names are sourced there) — in a per-session counter file;
 warns over a soft cap (exit 0, the warning as JSON `systemMessage` + `additionalContext` — stderr
 from an exit-0 hook reaches nobody) and blocks over a hard cap (exit 2, reason on stderr). Caps
 come from the plugin settings (`subagent_budget.soft`/`.hard`, overridable via

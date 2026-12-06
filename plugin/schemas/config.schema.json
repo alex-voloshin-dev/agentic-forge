@@ -17,7 +17,7 @@
     "subagent_budget": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Task-spawn caps; soft should be <= hard (soft warns, hard blocks).",
+      "description": "Subagent-spawn caps (Agent / Task); soft should be <= hard (soft warns, hard blocks).",
       "properties": {
         "soft": {
           "type": "integer",

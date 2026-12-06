@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+> **Amended 2026-12-06** (below): the subagent tool is now `Agent`; the hook matches the names listed there.
+
 ## Context
 
 L0–L3 are built; L4 (guardrails / observability) is the last layer. CLAUDE.md scopes it as
@@ -30,7 +32,7 @@ L4 generalises that pattern to runtime guardrails on tool use.
   (`stacks.primary(cwd).toolchain`, reusing by-stack). Skippable via an env flag for emergencies.
 - **logging** — a `PostToolUse` hook: append a redacted JSONL audit line (tool, brief, secrets
   redacted) under `${CLAUDE_PROJECT_DIR}/.agentic-forge/`. **Never blocks** (pure observability).
-- **budgets** — a `PreToolUse` hook on the `Task` (subagent) tool: count spawns per session
+- **budgets** — a `PreToolUse` hook on the `Task` (subagent) tool (now `Agent`; see the amendment): count spawns per session
   (state in a session-scoped file keyed by `session_id`), **warn** over a soft cap and **block**
   over a hard cap. Configurable.
 - **Fail-open by default.** A guardrail bug must never break a session: every hook catches its
@@ -70,17 +72,26 @@ L4 generalises that pattern to runtime guardrails on tool use.
 
 ## Amendment 2026-12-06: the subagent tool is `Agent`
 
-**The gap.** Claude Code renamed the subagent tool from `Task` to `Agent`. The budget hook was registered on the
-matcher `Task` and counted only a `tool_name` of `Task`, so on current Claude Code it never ran and neither cap ever
-fired. One maintainer's audit log has 158 `Agent` calls and no `Task` call since 2026-11-02.
+**The gap.** "In version 2.1.63, the Task tool was renamed to Agent. Existing Task(...) references in settings and
+agent definitions still work as aliases" ([Claude Code docs](https://code.claude.com/docs/en/sub-agents)). The docs
+do not name the hook payload's `tool_name`; one maintainer's local audit log has 158 `Agent` calls and no `Task`
+call since 2026-11-02. The budget hook was registered on the matcher `Task` and, whatever that matcher let through,
+counted only a `tool_name` of `Task`. So on current Claude Code neither cap ever fired.
 
-- **The names, in one place.** `guardrails.SUBAGENT_TOOLS` holds `Task` (older Claude Code), `Agent` (current Claude
-  Code) and `spawn_agent` (Codex CLI, which installs this plugin from the same marketplace). `budget.py` counts a call
-  to any of them and ignores every other tool without touching the counter.
-- **The matcher is `Task|Agent`.** Plain tool names joined by `|` and nothing else. Claude Code reads such a matcher
-  as an exact list of names; Codex CLI compiles a matcher as a regex, where plain alternation is the same list, and
-  takes `Agent` as its alias for `spawn_agent`. A look-around or any other regex syntax could read differently on the
-  two hosts, so a test holds the matcher to names and `|`.
+- **The names, in one place.** `guardrails.SUBAGENT_TOOLS` holds `Agent` (Claude Code 2.1.63 and later), `Task`
+  (earlier), and Codex CLI's `spawn_agent` and `collaborationspawn_agent`. Codex was observed installing this plugin
+  on one machine (codex-cli 0.173.0, `codex plugin list`, 2026-12-06). Per openai/codex source at rust-v0.173.0, a
+  `spawn_agent` call in the default or `multi_agent_v1` namespace reaches a hook as `spawn_agent` with the matcher
+  alias `Agent` (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); in any other namespace
+  the hook name is namespace + name (core/src/tools/mod.rs:53-67), and multi-agent v2's namespace is
+  `collaboration`, so the name is `collaborationspawn_agent`, with no alias. Not exercised against a live Codex here.
+  `budget.py` counts a call whose `tool_name` is exactly one of these names and ignores every other tool without
+  touching the counter.
+- **The matcher is `Task|Agent|collaborationspawn_agent`.** Plain tool names joined by `|` and nothing else. Claude
+  Code documents such a matcher as an exact list of tool names, and Codex treats a pattern of only `[A-Za-z0-9_|]`
+  as an exact list split on `|` (per openai/codex source at rust-v0.173.0, hooks/src/engine/matcher.rs:12-22). Any
+  other character would make it a regex the two hosts need not read alike, so a test holds the matcher to names
+  and `|`. Whatever a matcher lets through, `budget.py`'s exact-name check keeps the count right.
 - **Left alone.** Skill and pattern prose that says a skill delegates "via the `Task` tool" names the tool
-  generically, and Claude Code's documentation still gives `Task` as its former name. Whether `Task` in a skill's
-  `allowed-tools` still grants `Agent` is not checked here; it is a separate question from the budget.
+  generically, and Claude Code's documentation keeps `Task` as an alias. Whether `Task` in a skill's `allowed-tools`
+  still grants `Agent` is not checked here; it is a separate question from the budget.

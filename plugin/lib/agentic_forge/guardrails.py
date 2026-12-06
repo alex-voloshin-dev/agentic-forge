@@ -2301,10 +2301,18 @@ def tool_errored(payload: dict[str, Any]) -> bool:
 
 
 # The names a host gives the tool that spawns a subagent — the budget hook counts exactly these.
-# Claude Code renamed `Task` to `Agent` (the budget keyed on `Task` alone and never fired after);
-# `Task` stays for older versions. Codex CLI, which installs this plugin from the same
-# marketplace, sends `spawn_agent` in the payload (its matcher alias for that tool is `Agent`).
-SUBAGENT_TOOLS: frozenset[str] = frozenset({"Task", "Agent", "spawn_agent"})
+# - `Agent`, `Task`: Claude Code renamed `Task` to `Agent` in 2.1.63
+#   (https://code.claude.com/docs/en/sub-agents). The docs do not name the hook payload's
+#   `tool_name`; a local audit log has 158 `Agent` calls and no `Task` since 2026-11-02, and the
+#   budget, keyed on `Task` alone, never fired. `Task` stays for older versions.
+# - `spawn_agent`, `collaborationspawn_agent`: Codex CLI, per openai/codex source at rust-v0.173.0
+#   (core/src/tools/registry.rs:1273-1281, hook_names.rs:41-52, mod.rs:53-67): `spawn_agent` in the
+#   default or `multi_agent_v1` namespace (matcher alias `Agent`); multi-agent v2's `collaboration`
+#   namespace gives the flat `collaborationspawn_agent`, with no alias. Not exercised against a
+#   live Codex here.
+SUBAGENT_TOOLS: frozenset[str] = frozenset(
+    {"Task", "Agent", "spawn_agent", "collaborationspawn_agent"}
+)
 
 
 def bump_and_check(counter_path: Path | str, *, soft: int, hard: int) -> Decision:

@@ -228,8 +228,11 @@ def test_commit_gate_main_allows_when_gate_passes(monkeypatch, tmp_path: Path) -
 # --- budget ------------------------------------------------------------------
 
 
-# `Agent` is the current Claude Code name, `Task` the former one, `spawn_agent` Codex CLI's.
-SUBAGENT_TOOL_NAMES = ["Task", "Agent", "spawn_agent"]
+# `Agent` is Claude Code's name since 2.1.63, `Task` the former one. `spawn_agent` and
+# `collaborationspawn_agent` are Codex CLI's hook names for its spawn tool (default / v1 and the v2
+# `collaboration` namespace), per openai/codex source at rust-v0.173.0 (core/src/tools/
+# registry.rs:1273-1281, mod.rs:53-67); not exercised against a live Codex here.
+SUBAGENT_TOOL_NAMES = ["Task", "Agent", "spawn_agent", "collaborationspawn_agent"]
 
 
 def test_the_subagent_tool_names_are_the_three_hosts_use() -> None:
@@ -249,8 +252,12 @@ def test_budget_allows_then_warns_then_blocks(monkeypatch, tmp_path: Path, tool:
     assert blocked.block and "subagent budget exceeded (5 > hard cap 4)" in blocked.message
 
 
-# `agent` and `Agents` are not the tool; a list (unhashable) must not crash the set lookup.
-@pytest.mark.parametrize("tool", ["Bash", "Read", "Skill", "agent", "Agents", "", None, ["Agent"]])
+# `agent`, `Agents` and `collaboration.spawn_agent` are not names a hook receives; a list
+# (unhashable) must not crash the set lookup.
+@pytest.mark.parametrize(
+    "tool",
+    ["Bash", "Read", "Skill", "agent", "Agents", "collaboration.spawn_agent", "", None, ["Agent"]],
+)
 def test_budget_ignores_other_tools_and_does_not_count_them(
     monkeypatch, tmp_path: Path, tool: object
 ) -> None:
@@ -277,14 +284,18 @@ def _budget_matcher() -> str:
 
 
 def test_the_budget_matcher_names_the_subagent_tool_exactly() -> None:
-    """Claude Code reads a matcher of letters, digits, `_` and `|` as an exact-name list; Codex CLI
-    compiles it as a Rust regex, where plain alternation means the same. Any other metacharacter
-    would turn it into a pattern the two hosts may read differently (or Codex may not load)."""
+    """Claude Code documents a matcher of plain names separated by `|` as an exact list of tool
+    names; Codex CLI treats a pattern of only `[A-Za-z0-9_|]` the same way (per openai/codex source
+    at rust-v0.173.0, hooks/src/engine/matcher.rs:12-22; not exercised against a live Codex here).
+    Any other character would make it a regex the two hosts need not read alike, so the matcher
+    is held to plain names and `|`."""
     matcher = _budget_matcher()
     assert re.fullmatch(r"[A-Za-z0-9_]+(\|[A-Za-z0-9_]+)*", matcher), matcher
-    for tool in ("Task", "Agent"):
+    for tool in ("Task", "Agent", "collaborationspawn_agent"):
         assert re.fullmatch(matcher, tool)
-    for tool in ("Bash", "TaskAgent", "Agents", "Read"):
+    # default-namespace `spawn_agent` is matched through the alias `Agent`, not by name (per
+    # openai/codex source at rust-v0.173.0, core/src/tools/hook_names.rs:41-52)
+    for tool in ("Bash", "TaskAgent", "Agents", "Read", "spawn_agent"):
         assert not re.fullmatch(matcher, tool)
     # every name the matcher lets through is one the hook counts
     assert set(matcher.split("|")) <= guardrails.SUBAGENT_TOOLS
@@ -377,7 +388,7 @@ def test_hooks_json_registers_all_events() -> None:
     assert scripts_for("PreCompact", None) == {"pre_compact.py"}  # ADR 0118
     assert all("matcher" not in group for group in hooks["PreCompact"])  # manual and auto
     assert scripts_for("PreToolUse", "Bash") == {"security.py", "commit_gate.py"}
-    assert scripts_for("PreToolUse", "Task|Agent") == {"budget.py"}
+    assert scripts_for("PreToolUse", "Task|Agent|collaborationspawn_agent") == {"budget.py"}
     # ADR 0106: every tool but the three read tools, MCP tools and future tools included.
     role_matcher = "^(?!(?:Read|Grep|Glob)$).*"
     assert scripts_for("PreToolUse", role_matcher) == {"role_scope.py"}
