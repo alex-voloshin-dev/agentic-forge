@@ -9,23 +9,29 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ### Fixed
 
-- **The subagent budget counts spawns again** (ADR 0019). "In version 2.1.63, the Task tool was renamed to Agent"
-  ([Claude Code docs](https://code.claude.com/docs/en/sub-agents)). The budget hook was registered on the matcher
-  `Task` and counted only a `tool_name` of `Task`, so on current Claude Code it never counted a spawn:
-  `subagent_budget.soft` (25) never warned and `subagent_budget.hard` (50) never blocked. The docs do not name the hook payload's `tool_name`; one
-  maintainer's local audit log has 158 `Agent` calls and no `Task` call since 2026-11-02. Now the names live in one
-  place, `guardrails.SUBAGENT_TOOLS` = `Task`, `Agent`, `spawn_agent`, `collaborationspawn_agent`, and `budget.py`
-  counts a call whose `tool_name` is exactly one of them; every other tool is ignored and never touches the counter.
-  The hook is registered on the matcher `Task|Agent|collaborationspawn_agent`: plain names joined by `|`, which Claude
-  Code documents as an exact list of tool names. `Task` stays for Claude Code before 2.1.63. The two Codex CLI names
-  are there because Codex was observed installing this plugin on one machine (codex-cli 0.173.0, `codex plugin
-  list`, 2026-12-06). Per openai/codex source at rust-v0.173.0, Codex treats a pattern of only `[A-Za-z0-9_|]` as an
-  exact list split on `|` (hooks/src/engine/matcher.rs:12-22); a `spawn_agent` call in the default or
-  `multi_agent_v1` namespace reaches a hook as `spawn_agent` with the matcher alias `Agent`
-  (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52), and one in multi-agent v2's
-  `collaboration` namespace as the flat `collaborationspawn_agent`, with no alias (core/src/tools/mod.rs:53-67).
-  None of this was exercised against a live Codex here. A test holds the matcher to plain names and `|`, and the
-  hook smoke now spawns with `Agent`.
+- **The subagent budget counts spawns again** (ADR 0019). "In version 2.1.63, the Task tool was renamed
+  to Agent" ([Claude Code docs](https://code.claude.com/docs/en/sub-agents)). The budget hook was
+  registered on the matcher `Task` and counted only a `tool_name` of `Task`, so on current Claude Code it
+  never counted a spawn: `subagent_budget.soft` (25) never warned and `subagent_budget.hard` (50) never
+  blocked. The docs do not name the hook payload's `tool_name`; one maintainer's local audit log has 158
+  `Agent` calls and no `Task` call since 2026-11-02. Now one helper, `guardrails.is_subagent_tool`,
+  decides what is a spawn: a `tool_name` of exactly `Task` or `Agent`, or `spawn_agent` with an optional
+  `[A-Za-z0-9_]` prefix (any `<namespace>spawn_agent`, Codex CLI's name). `budget.py` counts only those;
+  every other tool, `TaskCreate` and `TaskOutput` included, is ignored and never touches the counter. The
+  hook is registered on the matcher `^(Task|Agent|[A-Za-z0-9_]*spawn_agent)$`: anchored, no look-around,
+  so it reads the same as a JavaScript or a Rust regex. Both hosts evaluate a matcher that is not plain
+  names as a regex (Claude Code's hooks docs; Codex per openai/codex source at rust-v0.173.0,
+  hooks/src/engine/matcher.rs:12-22), and `budget.py`'s own check keeps the count exact whatever a
+  matcher lets through. `Task` stays for Claude Code before 2.1.63. The Codex names are there because
+  Codex was observed installing this plugin on one machine (codex-cli 0.173.0, `codex plugin list`,
+  2026-12-06). Per openai/codex source at rust-v0.173.0, a spawn in the default or `multi_agent_v1`
+  namespace reaches a hook as `spawn_agent` with the matcher alias `Agent`
+  (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); in any other namespace the
+  hook name is namespace + name with no alias (core/src/tools/mod.rs:53-67), and the namespace is
+  configurable, `collaboration` by default for multi-agent v2
+  (tools/src/indirect_namespace_prefixes.rs:65-81). None of this was exercised against a live Codex here.
+  Tests hold the matcher to every counted name and none of the ignored ones, and the hook smoke now
+  spawns with `Agent`.
 
 ## [2026.12.1] - 2026-12-05
 

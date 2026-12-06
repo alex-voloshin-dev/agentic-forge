@@ -302,18 +302,20 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   training set — on a stand ADR 0090 then found empty, so the null result is uninterpretable; it
   stays off because the honest baseline left it nothing to fix (ADR 0091). Fails open and records
   the crash.
-- **budgets** (`PreToolUse` / `Task|Agent|collaborationspawn_agent`, `budget.py`) — a per-session subagent
+- **budgets** (`PreToolUse` / `^(Task|Agent|[A-Za-z0-9_]*spawn_agent)$`, `budget.py`) — a per-session subagent
   counter; **warns** over the soft cap and **blocks** over the hard cap (`AGENTIC_FORGE_SUBAGENT_SOFT` / `_HARD`).
-  It counts a call whose `tool_name` is exactly one of `guardrails.SUBAGENT_TOOLS`: `Agent` (Claude Code 2.1.63
+  It counts a call whose `tool_name` `guardrails.is_subagent_tool` accepts: exactly `Agent` (Claude Code 2.1.63
   renamed `Task` to `Agent`, [sub-agents docs](https://code.claude.com/docs/en/sub-agents); the hook keyed on `Task`
-  alone and never fired after), `Task` (earlier versions), and Codex CLI's `spawn_agent` and
-  `collaborationspawn_agent`. Any other tool passes through and leaves the counter alone. The matcher is plain names
-  joined by `|`, nothing else: Claude Code documents that as an exact list of tool names. The Codex names follow
-  openai/codex source at rust-v0.173.0, not a live Codex run: a pattern of only `[A-Za-z0-9_|]` is an exact list
-  (hooks/src/engine/matcher.rs:12-22); the default and `multi_agent_v1` spawn tool reaches a hook as `spawn_agent`
-  with the alias `Agent` (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52), and multi-agent
-  v2's as `collaborationspawn_agent`, with no alias (core/src/tools/mod.rs:53-67). Whatever a host's matcher lets
-  through, `budget.py`'s exact-name check decides what is counted. The counter is a file per session in the temp
+  alone and never fired after) or `Task` (earlier versions), or any `<namespace>spawn_agent` (`[A-Za-z0-9_]*`
+  prefix, Codex CLI). Any other tool, `TaskCreate` and `TaskOutput` included, passes through and leaves the counter
+  alone. The matcher is anchored and has no look-around, so a JavaScript and a Rust regex engine read it alike; both
+  hosts evaluate a matcher that is not plain names as a regex, and whatever it lets through, the handler's own check
+  decides what is counted. The Codex names follow openai/codex source at rust-v0.173.0, not a live Codex run: the
+  default and `multi_agent_v1` spawn tool reaches a hook as `spawn_agent` with the alias `Agent`
+  (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); any other namespace gives namespace +
+  name with no alias (core/src/tools/mod.rs:53-67), and the namespace is configurable, `collaboration` by default
+  for multi-agent v2 (tools/src/indirect_namespace_prefixes.rs:65-81); a matcher of only `[A-Za-z0-9_|]` is an exact
+  list, anything else a regex (hooks/src/engine/matcher.rs:12-22). The counter is a file per session in the temp
   directory.
 - **role scope** (`PreToolUse` / every tool but Read, Grep and Glob, `role_scope.py`) — holds the
   read-only roles (`reviewer`, `security-engineer`, `grader`, `architect`, `reader`) to their tool scope in

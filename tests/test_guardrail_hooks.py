@@ -228,15 +228,31 @@ def test_commit_gate_main_allows_when_gate_passes(monkeypatch, tmp_path: Path) -
 # --- budget ------------------------------------------------------------------
 
 
-# `Agent` is Claude Code's name since 2.1.63, `Task` the former one. `spawn_agent` and
-# `collaborationspawn_agent` are Codex CLI's hook names for its spawn tool (default / v1 and the v2
-# `collaboration` namespace), per openai/codex source at rust-v0.173.0 (core/src/tools/
-# registry.rs:1273-1281, mod.rs:53-67); not exercised against a live Codex here.
-SUBAGENT_TOOL_NAMES = ["Task", "Agent", "spawn_agent", "collaborationspawn_agent"]
+# `Agent` is Claude Code's name since 2.1.63, `Task` the former one. Codex CLI's hook name is
+# `spawn_agent` (default / `multi_agent_v1` namespace) or `<namespace>spawn_agent` for any other,
+# configurable namespace (`collaboration` by default for v2), per openai/codex source at
+# rust-v0.173.0 (core/src/tools/registry.rs:1273-1281, core/src/tools/mod.rs:53-67,
+# tools/src/indirect_namespace_prefixes.rs:65-81); not exercised against a live Codex here.
+SUBAGENT_TOOL_NAMES = [
+    "Task", "Agent", "spawn_agent", "collaborationspawn_agent", "agentsspawn_agent",
+    "multi_agent_v1spawn_agent",
+]
+# Near names a hook could receive (Claude Code's TaskCreate / TaskOutput are not spawns), a dotted
+# form no hook receives, and values that are not a name at all.
+NOT_SUBAGENT_TOOLS: list[object] = [
+    "Bash", "Read", "Skill", "TaskCreate", "TaskOutput", "agent", "Agents", "spawn_agents",
+    "spawn_agentx", "collaboration.spawn_agent", "", None, ["Agent"],
+]
 
 
-def test_the_subagent_tool_names_are_the_three_hosts_use() -> None:
-    assert guardrails.SUBAGENT_TOOLS == frozenset(SUBAGENT_TOOL_NAMES)
+@pytest.mark.parametrize("tool", SUBAGENT_TOOL_NAMES)
+def test_is_subagent_tool_accepts_the_spawn_tool_names(tool: str) -> None:
+    assert guardrails.is_subagent_tool(tool)
+
+
+@pytest.mark.parametrize("tool", NOT_SUBAGENT_TOOLS)
+def test_is_subagent_tool_rejects_everything_else(tool: object) -> None:
+    assert not guardrails.is_subagent_tool(tool)
 
 
 @pytest.mark.parametrize("tool", SUBAGENT_TOOL_NAMES)
@@ -252,12 +268,7 @@ def test_budget_allows_then_warns_then_blocks(monkeypatch, tmp_path: Path, tool:
     assert blocked.block and "subagent budget exceeded (5 > hard cap 4)" in blocked.message
 
 
-# `agent`, `Agents` and `collaboration.spawn_agent` are not names a hook receives; a list
-# (unhashable) must not crash the set lookup.
-@pytest.mark.parametrize(
-    "tool",
-    ["Bash", "Read", "Skill", "agent", "Agents", "collaboration.spawn_agent", "", None, ["Agent"]],
-)
+@pytest.mark.parametrize("tool", NOT_SUBAGENT_TOOLS)
 def test_budget_ignores_other_tools_and_does_not_count_them(
     monkeypatch, tmp_path: Path, tool: object
 ) -> None:
@@ -273,6 +284,9 @@ def test_budget_ignores_other_tools_and_does_not_count_them(
     assert (tmp_path / "agentic-forge-budget-mixed").read_text(encoding="utf-8") == "1"
 
 
+BUDGET_MATCHER = "^(Task|Agent|[A-Za-z0-9_]*spawn_agent)$"
+
+
 def _budget_matcher() -> str:
     hooks = json.loads((_REPO / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     matchers = [
@@ -283,22 +297,22 @@ def _budget_matcher() -> str:
     return str(matchers[0])
 
 
-def test_the_budget_matcher_names_the_subagent_tool_exactly() -> None:
-    """Claude Code documents a matcher of plain names separated by `|` as an exact list of tool
-    names; Codex CLI treats a pattern of only `[A-Za-z0-9_|]` the same way (per openai/codex source
-    at rust-v0.173.0, hooks/src/engine/matcher.rs:12-22; not exercised against a live Codex here).
-    Any other character would make it a regex the two hosts need not read alike, so the matcher
-    is held to plain names and `|`."""
+def test_the_budget_matcher_lets_through_exactly_the_spawn_tool_names() -> None:
+    """A matcher that is not plain names and `|` is evaluated as a regex by both hosts (Claude
+    Code's hooks docs; Codex per openai/codex source at rust-v0.173.0,
+    hooks/src/engine/matcher.rs:12-22, not exercised against a live Codex here). This one is
+    anchored and has no look-around, so JavaScript's and Rust's regex engines read it alike;
+    `budget.py`'s own check keeps the count exact whatever a host's matcher lets through."""
     matcher = _budget_matcher()
-    assert re.fullmatch(r"[A-Za-z0-9_]+(\|[A-Za-z0-9_]+)*", matcher), matcher
-    for tool in ("Task", "Agent", "collaborationspawn_agent"):
-        assert re.fullmatch(matcher, tool)
-    # default-namespace `spawn_agent` is matched through the alias `Agent`, not by name (per
-    # openai/codex source at rust-v0.173.0, core/src/tools/hook_names.rs:41-52)
-    for tool in ("Bash", "TaskAgent", "Agents", "Read", "spawn_agent"):
-        assert not re.fullmatch(matcher, tool)
-    # every name the matcher lets through is one the hook counts
-    assert set(matcher.split("|")) <= guardrails.SUBAGENT_TOOLS
+    assert matcher == BUDGET_MATCHER
+    assert not any(look in matcher for look in ("(?=", "(?!", "(?<"))
+    for tool in SUBAGENT_TOOL_NAMES:
+        assert re.fullmatch(matcher, tool), tool
+        assert re.search(matcher, tool), tool  # unanchored `test`, as a host may run it
+    for tool in NOT_SUBAGENT_TOOLS:
+        if isinstance(tool, str):
+            assert not re.fullmatch(matcher, tool), tool
+            assert not re.search(matcher, tool), tool
 
 
 def test_budget_main_blocks(monkeypatch, tmp_path: Path, capsys) -> None:
@@ -388,7 +402,7 @@ def test_hooks_json_registers_all_events() -> None:
     assert scripts_for("PreCompact", None) == {"pre_compact.py"}  # ADR 0118
     assert all("matcher" not in group for group in hooks["PreCompact"])  # manual and auto
     assert scripts_for("PreToolUse", "Bash") == {"security.py", "commit_gate.py"}
-    assert scripts_for("PreToolUse", "Task|Agent|collaborationspawn_agent") == {"budget.py"}
+    assert scripts_for("PreToolUse", BUDGET_MATCHER) == {"budget.py"}
     # ADR 0106: every tool but the three read tools, MCP tools and future tools included.
     role_matcher = "^(?!(?:Read|Grep|Glob)$).*"
     assert scripts_for("PreToolUse", role_matcher) == {"role_scope.py"}
