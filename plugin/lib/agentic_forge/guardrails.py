@@ -8,8 +8,8 @@ predictable, and unit-testable without a model.
 - :func:`is_commit_or_push` / :func:`choose_gate` — the **test-gate** (which fast gate to run
   before a commit/push).
 - :func:`redact_secrets` / :func:`audit_record` — the **logging** audit record.
-- :func:`bump_and_check` / :data:`SUBAGENT_TOOLS` — the **budgets** subagent counter (warn/block)
-  and the tool names it counts.
+- :func:`bump_and_check` / :func:`is_subagent_tool` — the **budgets** subagent counter
+  (warn/block) and the tool names it counts.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ __all__ = [
     "tool_errored",
     "redact_secrets",
     "audit_record",
-    "SUBAGENT_TOOLS",
+    "is_subagent_tool",
     "bump_and_check",
 ]
 
@@ -2300,19 +2300,29 @@ def tool_errored(payload: dict[str, Any]) -> bool:
 # --- budgets: per-session subagent counter -----------------------------------
 
 
-# The names a host gives the tool that spawns a subagent — the budget hook counts exactly these.
+# The hook `tool_name`s of the tool that spawns a subagent — the budget hook counts exactly these.
 # - `Agent`, `Task`: Claude Code renamed `Task` to `Agent` in 2.1.63
 #   (https://code.claude.com/docs/en/sub-agents). The docs do not name the hook payload's
 #   `tool_name`; a local audit log has 158 `Agent` calls and no `Task` since 2026-11-02, and the
 #   budget, keyed on `Task` alone, never fired. `Task` stays for older versions.
-# - `spawn_agent`, `collaborationspawn_agent`: Codex CLI, per openai/codex source at rust-v0.173.0
-#   (core/src/tools/registry.rs:1273-1281, hook_names.rs:41-52, mod.rs:53-67): `spawn_agent` in the
-#   default or `multi_agent_v1` namespace (matcher alias `Agent`); multi-agent v2's `collaboration`
-#   namespace gives the flat `collaborationspawn_agent`, with no alias. Not exercised against a
-#   live Codex here.
-SUBAGENT_TOOLS: frozenset[str] = frozenset(
-    {"Task", "Agent", "spawn_agent", "collaborationspawn_agent"}
-)
+# - `<namespace>spawn_agent`: Codex CLI, per openai/codex source at rust-v0.173.0. A `spawn_agent`
+#   call in the default or `multi_agent_v1` namespace reaches a hook as `spawn_agent` (matcher alias
+#   `Agent`; core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); in any other
+#   namespace the hook name is namespace + name, unseparated (core/src/tools/mod.rs:53-67), e.g.
+#   multi-agent v2's default `collaboration` gives `collaborationspawn_agent`, with no alias, and
+#   the namespace is configurable (tools/src/indirect_namespace_prefixes.rs:65-81). Not exercised
+#   against a live Codex here.
+_CLAUDE_SUBAGENT_TOOLS = frozenset({"Task", "Agent"})
+_CODEX_SPAWN_TOOL = re.compile(r"[A-Za-z0-9_]*spawn_agent")
+
+
+def is_subagent_tool(name: object) -> bool:
+    """True if a hook payload's ``tool_name`` is a subagent spawn: exactly ``Task`` or ``Agent``
+    (Claude Code), or ``spawn_agent`` with an optional ``[A-Za-z0-9_]`` namespace prefix (Codex
+    CLI). Anything else — a near name, a dotted name, a non-string — is not. Pure."""
+    if not isinstance(name, str):
+        return False
+    return name in _CLAUDE_SUBAGENT_TOOLS or _CODEX_SPAWN_TOOL.fullmatch(name) is not None
 
 
 def bump_and_check(counter_path: Path | str, *, soft: int, hard: int) -> Decision:

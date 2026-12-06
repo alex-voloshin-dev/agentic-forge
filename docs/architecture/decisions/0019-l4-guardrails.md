@@ -78,20 +78,22 @@ do not name the hook payload's `tool_name`; one maintainer's local audit log has
 call since 2026-11-02. The budget hook was registered on the matcher `Task` and, whatever that matcher let through,
 counted only a `tool_name` of `Task`. So on current Claude Code neither cap ever fired.
 
-- **The names, in one place.** `guardrails.SUBAGENT_TOOLS` holds `Agent` (Claude Code 2.1.63 and later), `Task`
-  (earlier), and Codex CLI's `spawn_agent` and `collaborationspawn_agent`. Codex was observed installing this plugin
-  on one machine (codex-cli 0.173.0, `codex plugin list`, 2026-12-06). Per openai/codex source at rust-v0.173.0, a
-  `spawn_agent` call in the default or `multi_agent_v1` namespace reaches a hook as `spawn_agent` with the matcher
-  alias `Agent` (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); in any other namespace
-  the hook name is namespace + name (core/src/tools/mod.rs:53-67), and multi-agent v2's namespace is
-  `collaboration`, so the name is `collaborationspawn_agent`, with no alias. Not exercised against a live Codex here.
-  `budget.py` counts a call whose `tool_name` is exactly one of these names and ignores every other tool without
-  touching the counter.
-- **The matcher is `Task|Agent|collaborationspawn_agent`.** Plain tool names joined by `|` and nothing else. Claude
-  Code documents such a matcher as an exact list of tool names, and Codex treats a pattern of only `[A-Za-z0-9_|]`
-  as an exact list split on `|` (per openai/codex source at rust-v0.173.0, hooks/src/engine/matcher.rs:12-22). Any
-  other character would make it a regex the two hosts need not read alike, so a test holds the matcher to names
-  and `|`. Whatever a matcher lets through, `budget.py`'s exact-name check keeps the count right.
+- **The names, in one place.** `guardrails.is_subagent_tool` decides what is a spawn: a `tool_name` of exactly
+  `Agent` (Claude Code 2.1.63 and later) or `Task` (earlier), or `spawn_agent` with an optional `[A-Za-z0-9_]` prefix
+  (Codex CLI). Codex was observed installing this plugin on one machine (codex-cli 0.173.0, `codex plugin list`,
+  2026-12-06). Per openai/codex source at rust-v0.173.0, a `spawn_agent` call in the default or `multi_agent_v1`
+  namespace reaches a hook as `spawn_agent` with the matcher alias `Agent` (core/src/tools/registry.rs:1273-1281,
+  core/src/tools/hook_names.rs:41-52); in any other namespace the hook name is namespace + name, unseparated and with
+  no alias (core/src/tools/mod.rs:53-67); and the namespace is configurable, `collaboration` by default for
+  multi-agent v2 (tools/src/indirect_namespace_prefixes.rs:65-81). So the rule is any `<namespace>spawn_agent`, not
+  a list of known namespaces. Not exercised against a live Codex here. `budget.py` counts only what the helper
+  accepts and ignores every other tool, `TaskCreate` and `TaskOutput` included, without touching the counter.
+- **The matcher is `^(Task|Agent|[A-Za-z0-9_]*spawn_agent)$`.** A list of plain names cannot cover a configurable
+  namespace, so it is a regex: anchored, with no look-around, valid and read alike in JavaScript and Rust. Both
+  hosts evaluate a matcher that is not plain names as a regex (Claude Code's hooks docs: a matcher is exact names or
+  a regex; Codex per hooks/src/engine/matcher.rs:12-22). Whatever a host's matcher lets through, `budget.py`'s own
+  check keeps the count exact; a test holds the matcher to every counted name and none of the ignored ones, and
+  forbids look-around.
 - **Left alone.** Skill and pattern prose that says a skill delegates "via the `Task` tool" names the tool
   generically, and Claude Code's documentation keeps `Task` as an alias. Whether `Task` in a skill's `allowed-tools`
   still grants `Agent` is not checked here; it is a separate question from the budget.
