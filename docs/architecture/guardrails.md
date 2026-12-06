@@ -302,8 +302,14 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   training set — on a stand ADR 0090 then found empty, so the null result is uninterpretable; it
   stays off because the honest baseline left it nothing to fix (ADR 0091). Fails open and records
   the crash.
-- **budgets** (`PreToolUse` / Task, `budget.py`) — a per-session subagent counter; **warns** over
-  the soft cap and **blocks** over the hard cap (`AGENTIC_FORGE_SUBAGENT_SOFT` / `_HARD`).
+- **budgets** (`PreToolUse` / `Task|Agent`, `budget.py`) — a per-session subagent counter; **warns** over
+  the soft cap and **blocks** over the hard cap (`AGENTIC_FORGE_SUBAGENT_SOFT` / `_HARD`). It counts a call
+  to any tool in `guardrails.SUBAGENT_TOOLS`: `Agent` (the current Claude Code name), `Task` (the name before
+  Claude Code renamed it; the hook keyed on `Task` alone and never fired after the rename) and `spawn_agent`
+  (Codex CLI's tool name). Any other tool passes through and leaves the counter alone. The matcher is
+  plain names joined by `|`, nothing else: Claude Code reads that as an exact list of tool names, and Codex
+  CLI, which compiles a matcher as a regex and accepts `Agent` as the alias of `spawn_agent`, reads it
+  the same way. The counter is a file per session in the temp directory.
 - **role scope** (`PreToolUse` / every tool but Read, Grep and Glob, `role_scope.py`) — holds the
   read-only roles (`reviewer`, `security-engineer`, `grader`, `architect`, `reader`) to their tool scope in
   every permission mode, by allowlist, and runs a lens's git call in a hardened form; silent for

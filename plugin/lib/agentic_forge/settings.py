@@ -144,7 +144,7 @@ DEFAULTS: dict[str, Any] = {
         # 0 restores the pre-2026.9.1 behaviour: the oldest records are simply discarded.
         "archives": 6,
     },
-    "subagent_budget": {"soft": 25, "hard": 50},  # Task-spawn caps (budget hook)
+    "subagent_budget": {"soft": 25, "hard": 50},  # subagent-spawn caps (budget hook)
     "test_gate": {"skip": False},  # skip the pre-commit test gate (commit_gate hook)
     # The deterministic pre-router (ADR 0089): names the matching skill in each prompt's context.
     # OFF by default: measured at +0.095 over the session note (z = 1.27, inside noise) on a stand

@@ -8,7 +8,8 @@ predictable, and unit-testable without a model.
 - :func:`is_commit_or_push` / :func:`choose_gate` — the **test-gate** (which fast gate to run
   before a commit/push).
 - :func:`redact_secrets` / :func:`audit_record` — the **logging** audit record.
-- :func:`bump_and_check` — the **budgets** subagent counter (warn/block).
+- :func:`bump_and_check` / :data:`SUBAGENT_TOOLS` — the **budgets** subagent counter (warn/block)
+  and the tool names it counts.
 """
 
 from __future__ import annotations
@@ -60,6 +61,7 @@ __all__ = [
     "tool_errored",
     "redact_secrets",
     "audit_record",
+    "SUBAGENT_TOOLS",
     "bump_and_check",
 ]
 
@@ -2296,6 +2298,13 @@ def tool_errored(payload: dict[str, Any]) -> bool:
 
 
 # --- budgets: per-session subagent counter -----------------------------------
+
+
+# The names a host gives the tool that spawns a subagent — the budget hook counts exactly these.
+# Claude Code renamed `Task` to `Agent` (the budget keyed on `Task` alone and never fired after);
+# `Task` stays for older versions. Codex CLI, which installs this plugin from the same
+# marketplace, sends `spawn_agent` in the payload (its matcher alias for that tool is `Agent`).
+SUBAGENT_TOOLS: frozenset[str] = frozenset({"Task", "Agent", "spawn_agent"})
 
 
 def bump_and_check(counter_path: Path | str, *, soft: int, hard: int) -> Decision:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -227,18 +228,66 @@ def test_commit_gate_main_allows_when_gate_passes(monkeypatch, tmp_path: Path) -
 # --- budget ------------------------------------------------------------------
 
 
-def test_budget_warn_then_block(monkeypatch, tmp_path: Path) -> None:
+# `Agent` is the current Claude Code name, `Task` the former one, `spawn_agent` Codex CLI's.
+SUBAGENT_TOOL_NAMES = ["Task", "Agent", "spawn_agent"]
+
+
+def test_the_subagent_tool_names_are_the_three_hosts_use() -> None:
+    assert guardrails.SUBAGENT_TOOLS == frozenset(SUBAGENT_TOOL_NAMES)
+
+
+@pytest.mark.parametrize("tool", SUBAGENT_TOOL_NAMES)
+def test_budget_allows_then_warns_then_blocks(monkeypatch, tmp_path: Path, tool: str) -> None:
     monkeypatch.setattr(budget.tempfile, "gettempdir", lambda: str(tmp_path))
-    payload = {"tool_name": "Task", "session_id": "sess"}
+    payload = {"tool_name": tool, "session_id": "sess"}
     assert budget.decide(payload, soft=2, hard=4) == guardrails.ALLOW  # 1
-    assert budget.decide(payload, soft=2, hard=4) == guardrails.ALLOW  # 2
-    assert budget.decide(payload, soft=2, hard=4).message  # 3 -> warn (non-block)
-    budget.decide(payload, soft=2, hard=4)  # 4
-    assert budget.decide(payload, soft=2, hard=4).block  # 5 -> block
+    assert budget.decide(payload, soft=2, hard=4) == guardrails.ALLOW  # 2: at the soft cap
+    warned = budget.decide(payload, soft=2, hard=4)  # 3: past the soft cap
+    assert not warned.block and "warning: 3 subagents" in warned.message
+    assert not budget.decide(payload, soft=2, hard=4).block  # 4: at the hard cap
+    blocked = budget.decide(payload, soft=2, hard=4)  # 5: past the hard cap
+    assert blocked.block and "subagent budget exceeded (5 > hard cap 4)" in blocked.message
 
 
-def test_budget_ignores_non_task() -> None:
-    assert budget.decide({"tool_name": "Bash"}) == guardrails.ALLOW
+# `agent` and `Agents` are not the tool; a list (unhashable) must not crash the set lookup.
+@pytest.mark.parametrize("tool", ["Bash", "Read", "Skill", "agent", "Agents", "", None, ["Agent"]])
+def test_budget_ignores_other_tools_and_does_not_count_them(
+    monkeypatch, tmp_path: Path, tool: object
+) -> None:
+    monkeypatch.setattr(budget.tempfile, "gettempdir", lambda: str(tmp_path))
+    payload = {"tool_name": tool, "session_id": "mixed"}
+    for _ in range(5):
+        assert budget.decide(payload, soft=0, hard=0) == guardrails.ALLOW
+    assert not list(tmp_path.glob("agentic-forge-budget-*"))  # no counter was even written
+    # the next subagent spawn is still the session's first
+    assert budget.decide({"tool_name": "Agent", "session_id": "mixed"}, soft=1, hard=2) == (
+        guardrails.ALLOW
+    )
+    assert (tmp_path / "agentic-forge-budget-mixed").read_text(encoding="utf-8") == "1"
+
+
+def _budget_matcher() -> str:
+    hooks = json.loads((_REPO / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    matchers = [
+        group["matcher"] for group in hooks["hooks"]["PreToolUse"]
+        if any("budget.py" in h["command"] for h in group["hooks"])
+    ]
+    assert len(matchers) == 1
+    return str(matchers[0])
+
+
+def test_the_budget_matcher_names_the_subagent_tool_exactly() -> None:
+    """Claude Code reads a matcher of letters, digits, `_` and `|` as an exact-name list; Codex CLI
+    compiles it as a Rust regex, where plain alternation means the same. Any other metacharacter
+    would turn it into a pattern the two hosts may read differently (or Codex may not load)."""
+    matcher = _budget_matcher()
+    assert re.fullmatch(r"[A-Za-z0-9_]+(\|[A-Za-z0-9_]+)*", matcher), matcher
+    for tool in ("Task", "Agent"):
+        assert re.fullmatch(matcher, tool)
+    for tool in ("Bash", "TaskAgent", "Agents", "Read"):
+        assert not re.fullmatch(matcher, tool)
+    # every name the matcher lets through is one the hook counts
+    assert set(matcher.split("|")) <= guardrails.SUBAGENT_TOOLS
 
 
 def test_budget_main_blocks(monkeypatch, tmp_path: Path, capsys) -> None:
@@ -246,14 +295,14 @@ def test_budget_main_blocks(monkeypatch, tmp_path: Path, capsys) -> None:
     monkeypatch.setenv("AGENTIC_FORGE_SUBAGENT_SOFT", "0")  # caps now come from settings (ADR 0041)
     monkeypatch.setenv("AGENTIC_FORGE_SUBAGENT_HARD", "0")
     # cwd=tmp_path keeps settings resolution hermetic (no repo-local config.json bleed-in)
-    _stdin(monkeypatch, {"tool_name": "Task", "session_id": "s", "cwd": str(tmp_path)})
+    _stdin(monkeypatch, {"tool_name": "Agent", "session_id": "s", "cwd": str(tmp_path)})
     assert budget.main() == 2  # first spawn already over hard cap 0
     assert "budget hook" in capsys.readouterr().err
 
 
 def test_budget_main_allows_under_cap(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(budget.tempfile, "gettempdir", lambda: str(tmp_path))
-    _stdin(monkeypatch, {"tool_name": "Task", "session_id": "under", "cwd": str(tmp_path)})
+    _stdin(monkeypatch, {"tool_name": "Agent", "session_id": "under", "cwd": str(tmp_path)})
     assert budget.main() == 0  # first spawn, under the default caps
 
 
@@ -328,7 +377,7 @@ def test_hooks_json_registers_all_events() -> None:
     assert scripts_for("PreCompact", None) == {"pre_compact.py"}  # ADR 0118
     assert all("matcher" not in group for group in hooks["PreCompact"])  # manual and auto
     assert scripts_for("PreToolUse", "Bash") == {"security.py", "commit_gate.py"}
-    assert scripts_for("PreToolUse", "Task") == {"budget.py"}
+    assert scripts_for("PreToolUse", "Task|Agent") == {"budget.py"}
     # ADR 0106: every tool but the three read tools, MCP tools and future tools included.
     role_matcher = "^(?!(?:Read|Grep|Glob)$).*"
     assert scripts_for("PreToolUse", role_matcher) == {"role_scope.py"}
