@@ -7,6 +7,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-07
+
 ### Fixed
 
 - **The subagent budget counts spawns again** (ADR 0019). "In version 2.1.63, the Task tool was renamed
