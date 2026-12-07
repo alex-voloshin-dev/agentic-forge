@@ -319,7 +319,7 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   reaches a hook as `spawn_agent` with the alias `Agent` (core/src/tools/registry.rs:1273-1281,
   core/src/tools/hook_names.rs:41-52); any other namespace gives namespace + name with no alias
   (core/src/tools/mod.rs:53-67); the namespace is configurable, `collaboration` by default for multi-agent v2
-  (tools/src/indirect_namespace_prefixes.rs:65-81), and may contain `-` (core/src/config/mod.rs:3216-3257); a
+  (tools/src/indirect_namespace_prefixes.rs:65-81), and may contain `-` (core/src/config/mod.rs:3445-3500); a
   matcher of only `[A-Za-z0-9_|]` is an exact list, anything else a regex (hooks/src/engine/matcher.rs:12-22). The
   counter is a file per session in the temp directory.
 - **role scope** (`PreToolUse` / every tool but Read, Grep and Glob, `role_scope.py`) — holds the
