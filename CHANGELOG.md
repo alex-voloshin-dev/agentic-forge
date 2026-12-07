@@ -36,7 +36,7 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   hook name is namespace + name with no alias (core/src/tools/mod.rs:53-67); the namespace is
   configurable, `collaboration` by default for multi-agent v2
   (tools/src/indirect_namespace_prefixes.rs:65-81), and may contain `-`
-  (core/src/config/mod.rs:3216-3257). None of the Codex behaviour was exercised against a live Codex
+  (core/src/config/mod.rs:3445-3500). None of the Codex behaviour was exercised against a live Codex
   here. Tests hold the matcher to every counted name and none of the ignored non-MCP ones, and the hook
   smoke now spawns with `Agent`.
 

@@ -233,7 +233,7 @@ def test_commit_gate_main_allows_when_gate_passes(monkeypatch, tmp_path: Path) -
 # configurable namespace (`collaboration` by default for v2), per openai/codex source at
 # rust-v0.173.0 (core/src/tools/registry.rs:1273-1281, core/src/tools/mod.rs:53-67,
 # tools/src/indirect_namespace_prefixes.rs:65-81); a namespace may contain `-`
-# (core/src/config/mod.rs:3216-3257). Not exercised against a live Codex here.
+# (core/src/config/mod.rs:3445-3500). Not exercised against a live Codex here.
 SUBAGENT_TOOL_NAMES = [
     "Task", "Agent", "spawn_agent", "collaborationspawn_agent", "agentsspawn_agent",
     "multi_agent_v1spawn_agent", "my-agentsspawn_agent",

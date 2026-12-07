@@ -88,7 +88,7 @@ counted only a `tool_name` of `Task`. So on current Claude Code neither cap ever
   core/src/tools/hook_names.rs:41-52); in any other namespace the hook name is namespace + name, unseparated and
   with no alias (core/src/tools/mod.rs:53-67); the namespace is configurable, `collaboration` by default for
   multi-agent v2 (tools/src/indirect_namespace_prefixes.rs:65-81), and may contain `-`
-  (core/src/config/mod.rs:3216-3257). So the rule is any `<namespace>spawn_agent`, not a list of known namespaces.
+  (core/src/config/mod.rs:3445-3500). So the rule is any `<namespace>spawn_agent`, not a list of known namespaces.
   Not exercised against a live Codex here. `budget.py` counts only what the helper accepts and ignores every other
   tool, `TaskCreate` and `TaskOutput` included, without touching the counter.
 - **The matcher is `^(Task|Agent|[A-Za-z0-9_-]*spawn_agent)$`.** A list of plain names cannot cover a configurable
