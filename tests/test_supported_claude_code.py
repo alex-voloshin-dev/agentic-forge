@@ -103,6 +103,7 @@ def test_a_floor_is_read_from_a_plain_lower_bound(value: str, floor: tuple[int, 
         {"engines": {"claude-code": ">=2.01.323"}},  # a leading zero is not semver
         {"engines": {"claude-code": ">=02.1.323"}},
         {"engines": {"claude-code": ">=2.1.\u0663\u0662\u0663"}},  # non-ASCII digits
+        {"engines": {"claude-code": ">=2.1." + "9" * 5000}},  # past int()'s digit cap: refused
         [],
         None,
     ],

@@ -22,7 +22,8 @@ Claude Code 2.1.323 added `engines` to `plugin.json`: "plugins outside their sta
 installed, updated or loaded" (CHANGELOG 2.1.323; [plugins reference](https://code.claude.com/docs/en/plugins-reference),
 which gives the syntax `"engines": {"claude-code": ">=2.1.323"}`, a node-semver range, and says the field requires
 Claude Code v2.1.323 or later; versions v2.0.15 to v2.1.75 reject the key as "Unrecognized key"). So three bands
-behave differently: 2.1.323 and later read the range and refuse a plugin outside it; 2.1.76 to 2.1.322 ignore the
+behave differently: 2.1.323 and later read the range and refuse a plugin outside it (per the docs;
+a `--plugin-dir` load is not refused, see Consequences); 2.1.76 to 2.1.322 ignore the
 key and load the plugin; 2.0.15 to 2.1.75 reject the manifest. The docs do not describe the message a user sees
 when a plugin is out of range.
 
@@ -39,7 +40,8 @@ Release dates from the npm registry (`npm view @anthropic-ai/claude-code time --
    today's window: the version current a month ago (2.1.319 to 2.1.321) is older, and a floor below 2.1.323 would
    name versions that never read it. At this floor the key refuses no version that reads it; it starts excluding
    versions once the floor moves past 2.1.323. The declaration states the policy; it does not by itself keep an
-   older Claude Code from loading the plugin (see Consequences). `engines` goes in `plugin.json` only. `marketplace.json` does not carry it:
+   older Claude Code from loading the plugin (see Consequences). `engines` goes in `plugin.json` only.
+   `marketplace.json` does not carry it:
    the docs do not say whether a marketplace entry's value is checked, and a second copy would be a second place to
    drift.
 3. **The floor moves at each release** to the newest version published on or before the release date minus one
