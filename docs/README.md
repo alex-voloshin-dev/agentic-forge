@@ -37,6 +37,8 @@ documentation discipline in the root `CLAUDE.md`).
     choice.
   - [Configuration](configuration.md) — the plugin's config files (user-level + per-repo),
     every key, defaults, and precedence (defaults < user < repo < env).
+  - [Codex CLI](codex.md) *(unsupported host)* — what was observed when Codex installs the plugin,
+    and what does not hold there.
 - **Plan**
   - [Roadmap](roadmap.md) — staged work plan; each stage analyzed before implementation.
   - [Handoff to CLI](handoff-to-cli.md) *(historical)* — the original L0→CLI bring-up notes.

@@ -36,6 +36,8 @@ claude --plugin-dir /path/to/agentic-forge/plugin
 Confirm it loaded: ask *"what skills are available?"* or type `/` and look for the
 `agentic-forge:` skills.
 
+Codex CLI: unsupported; what works and what does not: [docs/codex.md](docs/codex.md).
+
 ## Using it across the SDLC
 
 You don't call skills by hand — you **describe intent**, the matching phase-skill activates,
