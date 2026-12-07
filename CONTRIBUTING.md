@@ -130,5 +130,6 @@ The plugin supports Claude Code versions from about the last month, declared as
    never below 2.1.323, the first version that reads `engines` (Tier-0 checks the form
    `>=X.Y.Z` and that minimum). The floor only moves up.
 4. In the same commit, delete any code, test or doc branch that existed only for versions now
-   below the floor, update the version in README.md and docs/configuration.md, and say in the
-   CHANGELOG which versions the release drops.
+   below the floor, update the version in README.md and docs/configuration.md (a test fails
+   until both name the floor in `plugin.json`), and say in the CHANGELOG, flagged as breaking,
+   which versions the release drops.
