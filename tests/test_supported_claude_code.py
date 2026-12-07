@@ -47,6 +47,24 @@ def test_the_shipped_manifest_declares_a_claude_code_floor() -> None:
     assert validate_engines(_PLUGIN).ok
 
 
+def _shipped_floor() -> str:
+    manifest = json.loads((_PLUGIN / ".claude-plugin" / "plugin.json").read_text("utf-8"))
+    floor = claude_code_floor(manifest)
+    assert floor is not None
+    return ".".join(str(part) for part in floor)
+
+
+@pytest.mark.parametrize("doc", ["README.md", "docs/configuration.md"])
+def test_the_user_docs_name_the_floor_in_the_manifest(doc: str) -> None:
+    """CONTRIBUTING's release step moves the floor in plugin.json and in these two docs; this
+    confirms it rather than relying on memory. Each states the policy sentence once, with the
+    manifest's version and no other."""
+    text = " ".join((_REPO / doc).read_text(encoding="utf-8").split())
+    named = re.findall(r"Claude Code (\d+\.\d+\.\d+) or later", text)
+    assert named and set(named) == {_shipped_floor()}, f"{doc} names {named}"
+    assert "Older versions are not supported even where the plugin still loads" in text
+
+
 def test_the_marketplace_entry_does_not_carry_engines_yet() -> None:
     """Only plugin.json is documented to be checked (ADR 0119); a marketplace copy would be a
     second place for the floor to drift."""
@@ -59,7 +77,10 @@ def test_the_marketplace_entry_does_not_carry_engines_yet() -> None:
 
 @pytest.mark.parametrize(
     ("value", "floor"),
-    [(">=2.1.323", (2, 1, 323)), (">=2.1.337", (2, 1, 337)), (">=3.0.0", (3, 0, 0))],
+    [
+        (">=2.1.323", (2, 1, 323)), (">=2.1.337", (2, 1, 337)), (">=3.0.0", (3, 0, 0)),
+        (">=10.0.0", (10, 0, 0)),
+    ],
 )
 def test_a_floor_is_read_from_a_plain_lower_bound(value: str, floor: tuple[int, int, int]) -> None:
     assert claude_code_floor({"engines": {"claude-code": value}}) == floor
@@ -79,6 +100,9 @@ def test_a_floor_is_read_from_a_plain_lower_bound(value: str, floor: tuple[int, 
         {"engines": {"claude-code": ">= 2.1.323"}},
         {"engines": {"claude-code": ">=2.1"}},
         {"engines": {"claude-code": "*"}},
+        {"engines": {"claude-code": ">=2.01.323"}},  # a leading zero is not semver
+        {"engines": {"claude-code": ">=02.1.323"}},
+        {"engines": {"claude-code": ">=2.1.\u0663\u0662\u0663"}},  # non-ASCII digits
         [],
         None,
     ],
@@ -87,8 +111,9 @@ def test_anything_but_a_plain_lower_bound_has_no_floor(manifest: object) -> None
     assert claude_code_floor(manifest) is None
 
 
-def test_validate_engines_accepts_the_minimum_and_above(tmp_path: Path) -> None:
-    assert validate_engines(_plugin(tmp_path, {"engines": {"claude-code": ">=2.1.323"}})).ok
+@pytest.mark.parametrize("value", [">=2.1.323", ">=2.1.337"])
+def test_validate_engines_accepts_the_minimum_and_above(tmp_path: Path, value: str) -> None:
+    assert validate_engines(_plugin(tmp_path, {"engines": {"claude-code": value}})).ok
 
 
 def test_validate_engines_fails_when_the_floor_is_missing(tmp_path: Path) -> None:
@@ -138,16 +163,16 @@ def test_the_tier0_cli_does_not_impose_the_floor_on_another_plugin(tmp_path: Pat
 
 # --- the subagent tool is `Agent` ---------------------------------------------
 
-# Prose that names `Task` as the subagent tool: "via `Task`", "the `Task` tool", "a `Task` prompt",
-# "Task fan-out", "every `Task` the phase spawns". A `## Task` heading, a table column named Task,
-# and the fixtures' `Task` class are not the tool.
+# Prose that names `Task` as the subagent tool: "via `Task`", "via Task", "with `Task`", "the `Task`
+# tool", "a `Task` prompt", "a `Task` call", "Task fan-out", "every `Task` the phase spawns". A
+# `## Task` heading, a table column named Task, and the fixtures' `Task` class are not the tool.
 _TASK_AS_TOOL = re.compile(
-    r"via `Task`|`Task` (?:tool|prompt|fan-out)|\bTask (?:tool|fan-out)\b"
-    r"|(?:[Ee]very|[Ee]ach) `Task`"
+    r"(?:via|with) `Task`|\bvia Task\b|`Task` (?:tool|prompt|call|fan-out)"
+    r"|\bTask (?:tool|fan-out)\b|(?:[Ee]very|[Ee]ach) `Task`"
 )
 
 
-def _shipped_markdown() -> list[Path]:
+def _skill_role_pattern_markdown() -> list[Path]:
     files = [
         *(_PLUGIN / "skills").rglob("*.md"),
         *(_PLUGIN / "agents").glob("*.md"),
@@ -164,11 +189,13 @@ def _tools(frontmatter: dict[str, object], key: str) -> list[str]:
 
 
 def test_the_guard_scans_the_skills_roles_and_patterns() -> None:
-    names = {p.name for p in _shipped_markdown()}
+    names = {p.name for p in _skill_role_pattern_markdown()}
     assert {"SKILL.md", "reviewer.md", "fan-out-fan-in.md"} <= names
 
 
-@pytest.mark.parametrize("path", _shipped_markdown(), ids=lambda p: p.relative_to(_REPO).as_posix())
+@pytest.mark.parametrize(
+    "path", _skill_role_pattern_markdown(), ids=lambda p: p.relative_to(_REPO).as_posix()
+)
 def test_no_shipped_skill_role_or_pattern_names_task_as_the_subagent_tool(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     if text.startswith("---"):
@@ -187,6 +214,9 @@ def test_no_shipped_skill_role_or_pattern_names_task_as_the_subagent_tool(path: 
         "pass the top hits in every `Task` prompt you send",
         "(Task fan-out; a Workflow when the user opted in)",
         "Every `Task` the phase spawns carries the top hits",
+        "Run them concurrently with `Task`",
+        "each `Task` call carries a brief",
+        "delegate to the engineer via Task",
     ],
 )
 def test_the_guard_catches_the_old_phrasings(line: str) -> None:
@@ -197,7 +227,7 @@ def test_the_guard_catches_the_old_phrasings(line: str) -> None:
     "line",
     [
         "## Task", "| Task | Reference | Output |", "class Task:", "the `TaskCreate` tool",
-        "one task fan-out per level",
+        "one task fan-out per level", "via TaskCreate", "with `TaskCreate`",
     ],
 )
 def test_the_guard_leaves_other_uses_of_the_word(line: str) -> None:

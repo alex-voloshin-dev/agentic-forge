@@ -9,19 +9,29 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ### Changed
 
-- **The plugin supports Claude Code versions from about the last month, and says so in its manifest**
-  (ADR 0119, the owner's policy). `plugin/.claude-plugin/plugin.json` now declares
-  `"engines": {"claude-code": ">=2.1.323"}`. Claude Code 2.1.323 added the key: "plugins outside their stated
-  Claude Code version range are not installed, updated or loaded" (CHANGELOG 2.1.323,
-  [plugins reference](https://code.claude.com/docs/en/plugins-reference)). **On an older Claude Code the plugin is
-  not installed, updated or loaded; update Claude Code (`claude update`).** The docs do not describe the message
-  shown. Versions 2.1.76 to 2.1.322 do not read the key, so the floor is enforced from 2.1.323 on; on those versions
-  the plugin is unsupported. 2.1.323 is the floor because it is the first version that reads `engines` and is inside
-  the month (2.1.319 to 2.1.321 were current a month ago, npm registry dates). At each release the floor moves up to
-  the version current one month before the release date, never past the version the maintainer tested on; the step
+- **Supported: Claude Code 2.1.323 or later (about the last month), declared in the manifest (breaking for
+  Claude Code 2.0.15 to 2.1.75)** (ADR 0119, the owner's policy). Older versions are not supported even where the
+  plugin still loads. `plugin/.claude-plugin/plugin.json` now declares `"engines": {"claude-code": ">=2.1.323"}`.
+  What a version does with it depends on its band:
+  - **2.1.323 and later** read the range. Per CHANGELOG 2.1.323 ([plugins
+    reference](https://code.claude.com/docs/en/plugins-reference)), "plugins outside their stated Claude Code version
+    range are not installed, updated or loaded"; the docs do not describe the message shown. At today's floor the
+    key refuses none of them: 2.1.323 is the first version that reads it.
+  - **2.1.76 to 2.1.322** ignore the key and load the plugin, unsupported.
+  - **2.0.15 to 2.1.75** reject the key ("Unrecognized key"). **Breaking:** the manifest no longer passes their
+    check. Update Claude Code (`claude update`).
+  - **`--plugin-dir` does not enforce the range**: live on 2.1.333 (2026-12-07), a throwaway plugin with
+    `"engines": {"claude-code": ">=9.0.0"}` loaded with `claude --plugin-dir` still loaded its skill. Refusal of a
+    marketplace install outside the range was not tested live.
+
+  2.1.323 is the floor because it is the lowest one any version reads and it is inside the month (2.1.319 to 2.1.321
+  were current a month ago, npm registry dates). **Breaking at each later release:** the floor moves up to the
+  version current one month before the release date, never past the version the maintainer tested on, and from
+  then on a marketplace install on a version below it is, per the docs, not installed, updated or loaded. The step
   is in CONTRIBUTING.md, "Cutting a release". `engines` is in `plugin.json` only, not in `marketplace.json`. Tier-0
   (`validation.validate_engines`, run by `dev/validate.py` in this repository) fails unless the value is exactly
-  `>=X.Y.Z` and at least 2.1.323, so the floor cannot disappear in an edit. README.md, docs/configuration.md and
+  `>=X.Y.Z` (semver numbers, no leading zeros) and at least 2.1.323, so the floor cannot disappear in an edit, and a
+  test holds README.md and docs/configuration.md to the same version. README.md, docs/configuration.md and
   CLAUDE.md state the policy.
 - **The subagent tool is called `Agent` everywhere** (ADR 0119). Claude Code renamed `Task` to `Agent` in 2.1.63.
   The 14 plugin skills that delegate (`pr-watch` among them) and the maintainer skill `skill-factory` list `Agent` in
@@ -37,8 +47,9 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ### Removed
 
-- **The budget hook no longer counts `Task`** (ADR 0119, amending ADR 0019). `Task` is the tool's name before 2.1.63,
-  far below the floor. `guardrails.is_subagent_tool` accepts exactly `Agent` or a Codex `<namespace>spawn_agent`,
+- **The budget hook no longer counts `Task` (breaking on Claude Code before 2.1.63)** (ADR 0119, amending ADR 0019).
+  `Task` is the tool's name before 2.1.63, far below the floor; on such a version the subagent budget no longer
+  warns or blocks. `guardrails.is_subagent_tool` accepts exactly `Agent` or a Codex `<namespace>spawn_agent`,
   never an `mcp__` tool, and the hook's matcher is `^(Agent|[A-Za-z0-9_-]*spawn_agent)$`. A `Task` call passes
   through without touching the counter, as `TaskCreate` does.
 - **The diagnostics bundle no longer reads `~/.claude/plugins/config.json`**, the plugin registry from before Claude

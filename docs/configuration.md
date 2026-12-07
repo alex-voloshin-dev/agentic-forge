@@ -1,9 +1,9 @@
 # Configuration
 
-**Requirements.** Claude Code 2.1.323 or later; the plugin supports Claude Code versions from about
-the last month ([ADR 0119](architecture/decisions/0119-supported-claude-code-versions.md)). The floor
-is `engines["claude-code"]` in `plugin/.claude-plugin/plugin.json`, moved up at each release; Claude
-Code does not install, update or load the plugin outside that range. Nothing here configures it.
+**Requirements.** Supported: Claude Code 2.1.323 or later (about the last month,
+[ADR 0119](architecture/decisions/0119-supported-claude-code-versions.md)). Older versions are not
+supported even where the plugin still loads. The floor is `engines["claude-code"]` in
+`plugin/.claude-plugin/plugin.json`, moved up at each release; nothing here configures it.
 
 The plugin reads optional JSON config from two places, both validated against
 [`schemas/config.schema.json`](../plugin/schemas/config.schema.json):

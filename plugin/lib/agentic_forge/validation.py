@@ -636,12 +636,13 @@ def validate_manifest(plugin_dir: Path) -> Report:
 
 
 # The supported Claude Code versions (ADR 0119): plugin.json declares a floor as
-# `"engines": {"claude-code": ">=X.Y.Z"}`, and Claude Code does not install, update or load a plugin
-# outside that range (CHANGELOG 2.1.323). 2.1.323 is the first version that reads the key, so a
-# lower floor would say nothing; the floor only moves up, once per release.
+# `"engines": {"claude-code": ">=X.Y.Z"}`; per CHANGELOG 2.1.323, Claude Code does not install,
+# update or load a plugin outside that range (`--plugin-dir` does not enforce it). 2.1.323 is the
+# first version that reads the key, so a lower floor would name versions that never read it; the
+# floor only moves up, once per release. Semver numbers: no leading zeros, ASCII digits only.
 ENGINES_KEY = "claude-code"
 ENGINES_MIN_FLOOR = (2, 1, 323)
-_ENGINES_RANGE = re.compile(r">=(\d+)\.(\d+)\.(\d+)")
+_ENGINES_RANGE = re.compile(r">=(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
 
 
 def claude_code_floor(manifest: object) -> tuple[int, int, int] | None:

@@ -16,11 +16,10 @@ Claude Code loads automatically when they are relevant. It is built on three com
 
 ## Install
 
-Requires Claude Code 2.1.323 or later; the plugin supports Claude Code versions from about the last
-month ([ADR 0119](docs/architecture/decisions/0119-supported-claude-code-versions.md)). The floor is
-declared in `plugin/.claude-plugin/plugin.json` as `engines["claude-code"]`, and Claude Code does not
-install, update or load a plugin outside its stated version range: on an older Claude Code, update it
-(`claude update`) first.
+Supported: Claude Code 2.1.323 or later (about the last month,
+[ADR 0119](docs/architecture/decisions/0119-supported-claude-code-versions.md)). Older versions are not
+supported even where the plugin still loads; update Claude Code (`claude update`). The floor is declared
+as `engines["claude-code"]` in `plugin/.claude-plugin/plugin.json` and moves up at each release.
 
 ```text
 # From a local clone (works today):

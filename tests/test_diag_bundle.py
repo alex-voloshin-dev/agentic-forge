@@ -447,13 +447,15 @@ def test_build_bundle_does_not_read_the_pre_rename_plugin_registry(tmp_path: Pat
     home = tmp_path / "home"
     plugins = home / ".claude" / "plugins"
     plugins.mkdir(parents=True)
-    (plugins / "config.json").write_text('{"repositories": {}}')
+    (plugins / "config.json").write_text('{"af_legacy_registry_sentinel_7f3a": {}}')
     out = tmp_path / "b.zip"
     diag_bundle.build_bundle(repo, out, home=home, now=_NOW)
     with zipfile.ZipFile(out) as zf:
         assert not any(n.endswith("installed_plugins.json") for n in zf.namelist())
-        assert not any("repositories" in zf.read(n).decode("utf-8", "replace")
-                       for n in zf.namelist())
+        assert not any(
+            "af_legacy_registry_sentinel_7f3a" in zf.read(n).decode("utf-8", "replace")
+            for n in zf.namelist()
+        )
 
 
 def test_manifest_version_tolerates_garbage() -> None:
