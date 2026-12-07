@@ -642,7 +642,8 @@ def validate_manifest(plugin_dir: Path) -> Report:
 # floor only moves up, once per release. Semver numbers: no leading zeros, ASCII digits only.
 ENGINES_KEY = "claude-code"
 ENGINES_MIN_FLOOR = (2, 1, 323)
-_ENGINES_RANGE = re.compile(r">=(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
+# Components are capped at 9 digits, so int() never hits Python's digit limit on a bad manifest.
+_ENGINES_RANGE = re.compile(r">=(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})", re.ASCII)
 
 
 def claude_code_floor(manifest: object) -> tuple[int, int, int] | None:

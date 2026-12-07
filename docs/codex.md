@@ -25,11 +25,12 @@ Nothing of the plugin is measured on Codex: no eval transport loads it there, so
   Codex parses only `name`, `description` and `metadata.short-description` (per source, `skills/src/parser.rs:6-20`),
   so it ignores `disable-model-invocation` and lists the 13 off-listing skills (the `*-patterns` packs,
   `engineering-standards`, `diagnostics-bundle`, `pr-watch`) as model-invocable too. It does not read
-  `allowed-tools` either.
-- **Our hooks are approved and can run** (observed: `~/.codex/config.toml` holds approval keys for our
-  `pre_tool_use`, `post_tool_use`, `session_start` and `user_prompt_submit` hooks). That an approved hook runs and a
-  never-approved one is skipped with a start-up warning to open `/hooks` is per the Codex hooks docs. Which allow, block and warning outcomes the gates produce on Codex was
-  not observed.
+  `allowed-tools` either (per source).
+- **Our hooks were approved on this machine** (observed: `~/.codex/config.toml` holds approval keys for our
+  `pre_tool_use`, `post_tool_use`, `session_start` and `user_prompt_submit` hooks). Whether those approvals still
+  matched the updated 2026.12.1 bundle was not checked; per the prediction below they would not. That an approved
+  hook runs and a never-approved one is skipped with a start-up warning to open `/hooks` is per the Codex hooks
+  docs. Which allow, block and warning outcomes the gates produce on Codex was not observed.
 - **The subagent budget counts Codex spawns** (per source; since 2026.12.2). A spawn reaches a hook as `spawn_agent`,
   or `<namespace>spawn_agent` outside the default namespace (`core/src/tools/registry.rs:1273-1281`,
   `core/src/tools/hook_names.rs:41-52`, `core/src/tools/mod.rs:53-67`), and the budget hook counts both. Not run
@@ -48,9 +49,10 @@ Nothing of the plugin is measured on Codex: no eval transport loads it there, so
   `hooks/src/engine/discovery.rs:635-649`).
 - **Compaction instructions do not apply** (per source). Codex ignores plain stdout from a PreCompact hook, and its
   output schema has no field for instructions (Codex hooks docs; `pre-compact.command.output.schema.json`), so a role
-  session's compaction instructions are lost. The SessionStart re-injection should still work: Codex runs SessionStart
-  with `source: compact` before the next model request (Codex hooks docs). Whether `AGENTIC_FORGE_ROLE` reaches the
-  hook was not checked.
+  session's compaction instructions are lost. The SessionStart re-injection should still work (predicted): Codex
+  runs SessionStart with `source: compact` before the next model request (Codex hooks docs). Whether
+  `AGENTIC_FORGE_ROLE` reaches the hook, and whether the role block fits Codex's ~2,500-token cap on hook context,
+  were not checked.
 - **Skill commands that call `bin/af.py` may not resolve** (per source). Codex sets `${CLAUDE_PLUGIN_ROOT}` only for
   hook commands (`hooks/src/engine/discovery.rs:315-320, 747-749`). The model's own shell commands run where it is
   unset, so a skill line such as `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" stack-detect` points at `/bin/af.py`.
@@ -71,5 +73,5 @@ Nothing of the plugin is measured on Codex: no eval transport loads it there, so
 - Re-approve the hooks in `/hooks` after every plugin update, and check that `/hooks` lists none as modified.
 - Treat the read-only roles and `role_scope` as instructions, not enforcement.
 - Do not use `--dangerously-bypass-hook-trust` to skip the approvals: it also runs any other untrusted hook.
-- Expect no fixes for Codex-only problems. A Codex pilot would start only on a named use case and would need its own
+- No Codex-only fix is promised. A Codex pilot would start only on a named use case and would need its own
   ADR amending ADR 0001.

@@ -11,8 +11,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 - **`docs/codex.md`: agentic-forge in Codex CLI, an unsupported host.** Claude Code stays the only supported host
   (ADR 0001) and no Codex pilot is approved; this is phase 0 of the Codex parity study, documentation only. It
-  records what was observed on one machine (codex-cli 0.173.0, 2026-12-06): Codex installs and updates the plugin
-  from our `.claude-plugin` marketplace, lists all 29 skills because it ignores `disable-model-invocation`, and holds
+  records what was observed on one machine (codex-cli 0.173.0, 2026-12-06): Codex had the plugin installed and moved it to a new
+  release from our `.claude-plugin` marketplace, lists all 29 skills because it ignores `disable-model-invocation`, and holds
   approvals for our hooks. It lists what does not hold, per the openai/codex source at `rust-v0.173.0` with file and
   line: the subagent roles do not ship, read-only roles are not enforced and `role_scope`'s look-ahead matcher is
   skipped, PreCompact output is ignored, `${CLAUDE_PLUGIN_ROOT}` is unset for the model's shell, and the sandbox may
