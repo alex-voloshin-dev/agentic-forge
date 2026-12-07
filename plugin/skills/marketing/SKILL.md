@@ -1,7 +1,7 @@
 ---
 name: marketing
 description: Marketing work — market and competitor analysis, go-to-market strategy and positioning, offer, pricing and packaging design, landing, social and ad copy, and GEO/SEO audits of a page for AI-search citability. Not product requirements or a PRD (product), researching a feature or technical approach (research), or system design (architecture).
-allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit, WebSearch, WebFetch
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write, Edit, WebSearch, WebFetch
 ---
 
 # Marketing (domain router)
@@ -52,8 +52,8 @@ The failure mode of generated marketing is confident, low-signal fluff. So every
 
 1. **Identify the sub-area** from the request and read its reference for the procedure + rubric.
 2. **Gather evidence.** Use provided research/notes if present; otherwise gather it **live with
-   `WebSearch` / `WebFetch`** (analyst reports, competitor sites, pricing pages) — or fork the
-   built-in `Explore` agent via `Task` for a repo / notes sweep, and a fresh `general-purpose`
+   `WebSearch` / `WebFetch`** (analyst reports, competitor sites, pricing pages) — or spawn the
+   built-in `Explore` agent via the `Agent` tool for a repo / notes sweep, and a fresh `general-purpose`
    subagent per web track when fanning out (there is no `research` *role*; `research` is the
    feature-flow skill) — **keeping every source URL**. Then
    apply the evidence discipline above (cite or mark every claim; no fabrication).
@@ -75,7 +75,7 @@ The failure mode of generated marketing is confident, low-signal fluff. So every
    and fix whatever it reports: this reads the file, so it sees the YAML you typed, and a single
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
    next phase cannot read (ADR 0096).
-4. **Adversarial claims pass (bounded).** Fork a fresh `reviewer`/skeptic (via `Task`) to attack
+4. **Adversarial claims pass (bounded).** Spawn a fresh `reviewer`/skeptic via the `Agent` tool to attack
    the draft against the evidence discipline above — every claim **cited or marked an assumption**,
    **no invented figures**, competitors named specifically, **no unsupported superlatives** — then
    fix what it flags worst-first. This is the guard against the fluff failure mode above.

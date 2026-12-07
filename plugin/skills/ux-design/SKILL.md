@@ -1,7 +1,7 @@
 ---
 name: ux-design
 description: UX design for a feature — user flows, screens and their states, WCAG accessibility requirements and design-system components, as a ux-spec. Use to design the user experience or spec wireframes. Not the technical architecture (architecture), implementing it (develop), or the PRD (product).
-allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write, Edit
 ---
 
 # UX design (phase workflow)
@@ -63,7 +63,7 @@ the product requirements (`product`).
    Then **read the file back** — `documents.ux.commands.handoff_load.shell`, the printed form of `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" handoff-load --path <path> --type ux-spec` — and fix whatever it reports: this reads the file, so it sees the YAML you typed, and a single
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
    next phase cannot read (ADR 0096).
-7. **Adversarial review (bounded).** Fork fresh `reviewer`s (via `Task`) on two lenses —
+7. **Adversarial review (bounded).** Spawn fresh `reviewer`s via the `Agent` tool on two lenses —
    **accessibility** (keyboard/focus order, contrast, ARIA/live-regions present and correct) and
    **flow/state completeness** (every screen has empty/loading/error/success; no dead-end flow) —
    verify each finding against the spec, then revise worst-first. These are exactly the states and

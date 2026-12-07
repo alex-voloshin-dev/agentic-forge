@@ -39,7 +39,7 @@ model-dependent, so a downgrade only ships where the component still passes its 
 tier. With an empty `settings.models` every component resolves to the global `default` (no behaviour
 change). Runtime routing (ADR 0046) closes the loop: `models.frontmatter_model(name)` maps the
 validated tier onto each agent's `model:` frontmatter, and Tier-0 (`validate_agent`) **fails** if an
-agent's committed `model:` drifts from the validated policy — so live `Task` delegation can never run
+agent's committed `model:` drifts from the validated policy — so live `Agent` delegation can never run
 on an unvalidated tier. `dev/sync_models.py` regenerates the frontmatter from the policy.
 
 **The policy today (ADR 0114).** The tiers are Opus 5.5 / Sonnet 5.5 / Haiku 5.5

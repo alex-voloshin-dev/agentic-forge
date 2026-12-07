@@ -16,6 +16,12 @@ Claude Code loads automatically when they are relevant. It is built on three com
 
 ## Install
 
+Requires Claude Code 2.1.323 or later; the plugin supports Claude Code versions from about the last
+month ([ADR 0119](docs/architecture/decisions/0119-supported-claude-code-versions.md)). The floor is
+declared in `plugin/.claude-plugin/plugin.json` as `engines["claude-code"]`, and Claude Code does not
+install, update or load a plugin outside its stated version range: on an older Claude Code, update it
+(`claude update`) first.
+
 ```text
 # From a local clone (works today):
 /plugin marketplace add /path/to/agentic-forge       # repo root — holds .claude-plugin/marketplace.json

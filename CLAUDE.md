@@ -13,12 +13,14 @@ This file is the project constitution. Every contributor (human or agent) MUST f
   open standard and passes `python dev/validate.py` (a `skills-ref`-style check; the external
   `skills-ref` CLI is not required). Claude Code extensions live only in
   documented optional frontmatter fields.
+- **Supports Claude Code from about the last month** (ADR 0119, owner-directed): plugin.json declares
+  the floor as `engines["claude-code"]`, moved up at each release; no code is kept for older versions.
 
 ## Core principles (non-negotiable)
 
 1. **Skill-centric** (ADR 0004)**.** Skills are the primary unit and express *workflows*. Users do not
    call agents or commands by hand — skills auto-load by `name` + `description`. Agents are
-   executors that skills delegate to via the `Task` tool (declared in `allowed-tools`,
+   executors that skills delegate to via the `Agent` tool (declared in `allowed-tools`,
    referencing the subagent role by name); hooks are guardrails.
 
 2. **Router discipline.** The skill listing has a hard context budget (~1% of the model
@@ -53,7 +55,8 @@ This file is the project constitution. Every contributor (human or agent) MUST f
    - Tier 0 (static, always blocks): `dev/validate.py` (skills-ref-style validation of the plugin
      and of the maintainer skills in `.claude/skills/`, ADR 0105), frontmatter
      lint, body <= 500 lines, references resolve, doc-sync (the meta-core lib table + the ADR index
-     match the tree), the always-on listing budget (ADR 0095), `pytest` green, `ruff` + `mypy`
+     match the tree), the always-on listing budget (ADR 0095), the Claude Code floor in plugin.json
+     (ADR 0119), `pytest` green, `ruff` + `mypy`
      clean, script coverage >= 80%. (`validate.py`
      covers the structural + doc-sync checks; `pytest`/`ruff`/`mypy`/`--cov-fail-under=80` are
      enforced via the CI Tier-0 job in `ci.yml`, not by `validate.py` itself.)

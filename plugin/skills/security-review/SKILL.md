@@ -1,7 +1,7 @@
 ---
 name: security-review
 description: Dedicated SECURITY review or audit of a component, module, service or design — threat surface, authz, secrets, dependencies, input handling. Use whenever the request is about security, however deep — is this secure, find vulnerabilities, threat-model a flow. A general deep audit for bugs or gaps is deep-review; a routine diff review is code-review.
-allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write, Edit
 ---
 
 # Security review (phase workflow)
@@ -23,7 +23,7 @@ change review (`code-review` already runs `security-engineer` per diff), impleme
 
 1. **Scope the target.** Identify what is under review (component / design / change) and gather it
    — source, dependency manifest, the relevant config — plus the trust boundaries and entry points.
-2. **Delegate the review.** Fork the `security-engineer` role (via `Task`) with the target and the
+2. **Delegate the review.** Spawn the `security-engineer` role via the `Agent` tool with the target and the
    threat surface to examine: input validation, authz/authn, injection, secrets handling,
    dependency risk, unsafe deserialization. The role brings the security expertise.
 3. **Aggregate into a verdict.** Collect findings into a `review` handoff (frontmatter `type`

@@ -719,7 +719,7 @@ def test_session_outcome_reads_each_measured_shape() -> None:
 
 def test_session_outcome_is_none_for_a_reply_or_a_non_envelope() -> None:
     assert session_outcome('{"result":"VERDICT-OK","subtype":"success","num_turns":1}') is None
-    assert session_outcome('{"result":"ok"}') is None  # older CLI: no subtype, no num_turns
+    assert session_outcome('{"result":"ok"}') is None  # minimal envelope: no subtype, no num_turns
     assert session_outcome("not json at all") is None  # a transport failure, not an outcome
     assert session_outcome("[1, 2]") is None and session_outcome("") is None
 

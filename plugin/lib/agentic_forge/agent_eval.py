@@ -273,7 +273,7 @@ def _parse_cli_json(stdout: str) -> RunOutput:
     "total_cost_usd": …}``. Measured on Claude Code 2.1.331: ``usage`` is summed over the session's
     turns, and ``input_tokens`` excludes ``cache_read_input_tokens`` and
     ``cache_creation_input_tokens``, which are kept too (see :class:`RunOutput`). Degrades to the
-    raw stdout with no usage if it is not that result-bearing JSON, so an odd or older CLI output
+    raw stdout with no usage if it is not that result-bearing JSON, so odd or garbled CLI output
     can never crash a Tier-2 sweep (ADR 0038)."""
     try:
         data = json.loads(stdout)

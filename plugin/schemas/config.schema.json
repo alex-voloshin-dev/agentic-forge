@@ -17,7 +17,7 @@
     "subagent_budget": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Subagent-spawn caps (Agent / Task); soft should be <= hard (soft warns, hard blocks).",
+      "description": "Subagent-spawn caps (Claude Code's Agent tool, Codex's spawn_agent); soft should be <= hard (soft warns, hard blocks).",
       "properties": {
         "soft": {
           "type": "integer",

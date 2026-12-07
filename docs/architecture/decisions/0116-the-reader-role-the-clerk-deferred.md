@@ -63,6 +63,9 @@ change ships the `reader` only and that a clerk ships when `role_scope` holds it
 everything it needs from the brief: the project's rules are not its input, and a long CLAUDE.md would be most of a
 small brief's context. Managed policy files still load. The review lenses keep reading CLAUDE.md (ADR 0113).
 
+*Note 2026-12-07: "2.1.271 or later" is now always true; the plugin requires 2.1.323 or later
+([ADR 0119](0119-supported-claude-code-versions.md)).*
+
 The description stays short, like the other roles', because every session's agent list carries it.
 
 The pattern names `reader` as the default subagent type for bulk reading, and keeps its general-purpose clerk guidance

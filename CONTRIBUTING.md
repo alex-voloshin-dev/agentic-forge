@@ -106,8 +106,8 @@ The flow (precedent: PR #3, `v2026.7.1`):
 
 1. On a branch: the work commit(s), then a `Release <calver>` commit — bump the version in
    `plugin/.claude-plugin/plugin.json` and in `.claude-plugin/marketplace.json` (Tier-0 checks they
-   match, ADR 0108), cut the `CHANGELOG.md` `[<calver>]` section (keep a fresh
-   `[Unreleased]` above), and add the release handoff artifact
+   match, ADR 0108), move the Claude Code floor (below), cut the `CHANGELOG.md` `[<calver>]`
+   section (keep a fresh `[Unreleased]` above), and add the release handoff artifact
    (`docs/sdlc/agentic-forge-<calver>/release.md`, header valid per
    `handoff.validate_header(..., expected_type="release")`).
 2. Run the full gate (the four commands above), push the branch, open the PR.
@@ -117,3 +117,18 @@ The flow (precedent: PR #3, `v2026.7.1`):
 5. Tag the **merged** commit: `git tag -a v<calver> <merged-sha> -m "…"` and push the tag.
 6. Clean up: `git reset --hard origin/master`; delete the release branch (local needs `-D` —
    after a rebase merge git can't see it as merged).
+
+**Moving the Claude Code floor** ([ADR 0119](docs/architecture/decisions/0119-supported-claude-code-versions.md)).
+The plugin supports Claude Code versions from about the last month, declared as
+`"engines": {"claude-code": ">=X.Y.Z"}` in `plugin/.claude-plugin/plugin.json` only (not in
+`marketplace.json`). At each release:
+
+1. List the publish dates: `npm view @anthropic-ai/claude-code time --json`.
+2. Take the newest version published on or before the release date minus one month (UTC). For a
+   release on 2026-12-09 that is the version current on 2026-11-09.
+3. Never set it past the version you ran the gate and the live evals on (`claude --version`), and
+   never below 2.1.323, the first version that reads `engines` (Tier-0 checks the form
+   `>=X.Y.Z` and that minimum). The floor only moves up.
+4. In the same commit, delete any code, test or doc branch that existed only for versions now
+   below the floor, update the version in README.md and docs/configuration.md, and say in the
+   CHANGELOG which versions the release drops.

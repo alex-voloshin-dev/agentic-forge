@@ -34,6 +34,9 @@ def main(argv: list[str]) -> int:
     repo_root = plugin_dir.parent
     if (repo_root / validation.REPO_MARKER).is_file():
         report.extend(validate_docs(repo_root))
+        # The supported Claude Code floor (ADR 0119) is this repository's policy, not a rule for
+        # any plugin directory, so it is checked with the docs.
+        report.extend(validation.validate_engines(plugin_dir))
     report.extend(validation.validate_marketplace(repo_root, plugin_dir))
     # Maintainer skills (`<repo>/.claude/skills/*`, ADR 0105) do not ship, so they are outside
     # validate_plugin and outside the listing budget — but they are gated like any skill. Only in

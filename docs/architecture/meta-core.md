@@ -125,6 +125,10 @@ command in `plugin/bin/af.py`, run as `python3 -E`.
 When the repository has `.claude-plugin/marketplace.json`, it also fails unless the marketplace's entry for the plugin
 carries the version in `plugin.json` (`validate_marketplace`, ADR 0108): a release bumps both, and 2026.11.8 shipped
 with the marketplace one release behind.
+In this repository (the docs marker present) it also fails unless `plugin.json` declares the supported Claude Code
+floor as `"engines": {"claude-code": ">=X.Y.Z"}` with `X.Y.Z` at least 2.1.323, the first version that reads the key
+(`validate_engines`, ADR 0119): Claude Code does not install, update or load a plugin outside its stated range, and
+the floor moves up at each release, so a check keeps it from disappearing in an edit.
 
 Coverage and types are part of Tier 0 too, enforced in CI: `pytest --cov=agentic_forge
 --cov-fail-under=80`, `ruff`, and `mypy` (see [ci.yml](../../.github/workflows/ci.yml)).

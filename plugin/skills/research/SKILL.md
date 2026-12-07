@@ -1,7 +1,7 @@
 ---
 name: research
 description: Research a feature or idea before it is specified — prior art, domain and engineering tracks, written up as a research brief with cited sources. Use to research, investigate, or compare options, approaches or prior art and recommend a direction before speccing or designing. Turning a brief into a PRD is product; market or competitor research is marketing; recalling our own notes is knowledge.
-allowed-tools: Read, Grep, Glob, Bash, Task, Write, WebSearch, WebFetch
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write, WebSearch, WebFetch
 ---
 
 # Research (phase workflow)
@@ -21,7 +21,7 @@ art, market/competitors, user needs, technical feasibility. Not for deciding req
 
 > **Recall first** — pull the project's relevant prior decisions with its own search, else the
 > knowledge vault (see [knowledge-recall](../../patterns/knowledge-recall.md)); factor them in, pass
-> the top hits (path + one line why) in every `Task` prompt you send, and skip if nothing is found.
+> the top hits (path + one line why) in every `Agent` prompt you send, and skip if nothing is found.
 
 > **Deliver in isolation** — when a `<feature-slug>` is in play, write into the feature's
 > shared documentation worktree rather than the checkout, and deliver the result as a pull
@@ -66,7 +66,7 @@ art, market/competitors, user needs, technical feasibility. Not for deciding req
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
    next phase cannot read (ADR 0096).
 7. **Skeptic pass (bounded).** Step 4 is your *own* verification; this is an **independent** one.
-   Fork a fresh `reviewer` (via `Task`) to attack the brief adversarially — every load-bearing claim
+   Spawn a fresh `reviewer` via the `Agent` tool to attack the brief adversarially — every load-bearing claim
    **cited** (nothing asserted unsourced), no **invented** figure, source **disagreements
    reconciled** rather than averaged away, and the recommendation actually **following from the
    findings** (not from the question's framing) — then revise worst-first. **External reviewer lens

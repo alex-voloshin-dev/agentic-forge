@@ -287,6 +287,9 @@ any fresh install.
 - **The confinement is the CLI's.** `Write`'s refusal of a symlink that leads out, and the rest of that table, are its behaviour, on 2.1.317.
   The plugin pins no CLI version, so a later one may differ, and `tests/test_fixer_real_cli.py` is what would notice, when it runs: it
   skips where the CLI is absent, and CI's Tier-0 has none.
+
+  *Amended 2026-12-07: the plugin now declares a minimum Claude Code version, `engines["claude-code"]` in plugin.json,
+  moved up at each release ([ADR 0119](0119-supported-claude-code-versions.md)). A later CLI may still differ.*
 - **A session's own record of a denial.** A denial reads as undetermined only through `permission_denials` in the envelope, so a CLI that
   stopped reporting it would turn this back into a "No change made".
 - **Protected paths are a list.** `.github`, `.gitattributes`, `.gitmodules`, `.husky`, `.agentic-forge`, `.claude` and `.mcp.json`, not other

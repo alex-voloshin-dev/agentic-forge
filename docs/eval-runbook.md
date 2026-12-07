@@ -608,7 +608,7 @@ security / adversarial review → `default`. Default (no `models`) = opus everyw
 ### Promoting a tier into runtime delegation (ADR 0046)
 
 `settings.models` above is the **eval-time** lever — it validates a candidate tier. To make a
-validated tier actually take effect at **runtime** (when a skill forks a role via `Task`), promote it
+validated tier actually take effect at **runtime** (when a skill spawns a role via the `Agent` tool), promote it
 into the committed policy and sync the agent frontmatter:
 
 1. **Validate** the candidate at the cheaper tier (set `settings.models`, run the role's Tier-2 gate;

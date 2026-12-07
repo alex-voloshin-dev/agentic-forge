@@ -302,14 +302,15 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   training set — on a stand ADR 0090 then found empty, so the null result is uninterpretable; it
   stays off because the honest baseline left it nothing to fix (ADR 0091). Fails open and records
   the crash.
-- **budgets** (`PreToolUse` / `^(Task|Agent|[A-Za-z0-9_-]*spawn_agent)$`, `budget.py`) — a per-session subagent
+- **budgets** (`PreToolUse` / `^(Agent|[A-Za-z0-9_-]*spawn_agent)$`, `budget.py`) — a per-session subagent
   counter; **warns** over the soft cap and **blocks** over the hard cap (`AGENTIC_FORGE_SUBAGENT_SOFT` / `_HARD`).
   It counts a call whose `tool_name` `guardrails.is_subagent_tool` accepts: exactly `Agent` (Claude Code 2.1.63
   renamed `Task` to `Agent`, [sub-agents docs](https://code.claude.com/docs/en/sub-agents); the hook keyed on
-  `Task` alone and never fired after) or `Task` (earlier versions), or any `<namespace>spawn_agent`
+  `Task` alone and never fired after; `Task` itself is no longer counted, since the plugin supports only a Claude
+  Code from the last month, ADR 0119), or any `<namespace>spawn_agent`
   (`[A-Za-z0-9_-]*` prefix, Codex CLI) — but never an MCP tool: a name starting `mcp__` is refused, since both
   hosts name MCP tools `mcp__<server>__<tool>` ([hooks
-  docs](https://code.claude.com/docs/en/hooks#match-mcp-tools)). Any other tool, `TaskCreate`, `TaskOutput` and
+  docs](https://code.claude.com/docs/en/hooks#match-mcp-tools)). Any other tool, `Task`, `TaskCreate`, `TaskOutput` and
   `mcp__jobs__spawn_agent` included, passes through and leaves the counter alone. The matcher is anchored and has
   no look-around, so a JavaScript and a Rust regex engine read it alike; both hosts evaluate a matcher that is not
   plain names as a regex. It can let an MCP tool such as `mcp__jobs__spawn_agent` through (excluding it would need
@@ -384,7 +385,7 @@ of it the interpreter's start, measured on WSL2 with CPython 3.12 (ADR 0106).
 ADR 0116 defers it until this hook can hold it (Edit inside its own worktree, a hardened git allowlist).
 
 Any other tool is refused for these roles: Edit, MultiEdit, NotebookEdit, WebFetch, WebSearch,
-Agent/Task, Monitor, PowerShell, Skill, every MCP tool, and any tool added later. The matcher is the
+Agent, Monitor, PowerShell, Skill, every MCP tool, and any tool added later. The matcher is the
 regular expression `^(?!(?:Read|Grep|Glob)$).*`, which Claude Code evaluates as a JavaScript regular
 expression: every tool name but those three exact ones reaches the hook, so the allowlist is not
 bounded by a list of names somebody has to keep current.

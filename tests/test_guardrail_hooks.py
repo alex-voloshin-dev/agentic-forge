@@ -228,20 +228,21 @@ def test_commit_gate_main_allows_when_gate_passes(monkeypatch, tmp_path: Path) -
 # --- budget ------------------------------------------------------------------
 
 
-# `Agent` is Claude Code's name since 2.1.63, `Task` the former one. Codex CLI's hook name is
+# `Agent` is Claude Code's name since 2.1.63; `Task`, the former one, is not counted, because the
+# plugin supports only a Claude Code from the last month (ADR 0119). Codex CLI's hook name is
 # `spawn_agent` (default / `multi_agent_v1` namespace) or `<namespace>spawn_agent` for any other,
 # configurable namespace (`collaboration` by default for v2), per openai/codex source at
 # rust-v0.173.0 (core/src/tools/registry.rs:1273-1281, core/src/tools/mod.rs:53-67,
 # tools/src/indirect_namespace_prefixes.rs:65-81); a namespace may contain `-`
 # (core/src/config/mod.rs:3445-3500). Not exercised against a live Codex here.
 SUBAGENT_TOOL_NAMES = [
-    "Task", "Agent", "spawn_agent", "collaborationspawn_agent", "agentsspawn_agent",
+    "Agent", "spawn_agent", "collaborationspawn_agent", "agentsspawn_agent",
     "multi_agent_v1spawn_agent", "my-agentsspawn_agent",
 ]
-# Near names a hook could receive (Claude Code's TaskCreate / TaskOutput are not spawns), a dotted
-# form no hook receives, and values that are not a name at all.
+# Near names a hook could receive (Claude Code's TaskCreate / TaskOutput are not spawns), the
+# pre-2.1.63 name `Task`, a dotted form no hook receives, and values that are not a name at all.
 NOT_SUBAGENT_TOOLS: list[object] = [
-    "Bash", "Read", "Skill", "TaskCreate", "TaskOutput", "agent", "Agents", "spawn_agents",
+    "Task", "Bash", "Read", "Skill", "TaskCreate", "TaskOutput", "agent", "Agents", "spawn_agents",
     "spawn_agentx", "collaboration.spawn_agent", "", None, ["Agent"],
 ]
 # MCP tools (`mcp__<server>__<tool>`, https://code.claude.com/docs/en/hooks#match-mcp-tools) are a
@@ -288,7 +289,7 @@ def test_budget_ignores_other_tools_and_does_not_count_them(
     assert (tmp_path / "agentic-forge-budget-mixed").read_text(encoding="utf-8") == "1"
 
 
-BUDGET_MATCHER = "^(Task|Agent|[A-Za-z0-9_-]*spawn_agent)$"
+BUDGET_MATCHER = "^(Agent|[A-Za-z0-9_-]*spawn_agent)$"
 
 
 def _budget_matcher() -> str:
@@ -346,7 +347,7 @@ def test_budget_soft_cap_warning_reaches_operator_and_model(
     monkeypatch.setattr(budget.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setenv("AGENTIC_FORGE_SUBAGENT_SOFT", "0")
     monkeypatch.setenv("AGENTIC_FORGE_SUBAGENT_HARD", "100")
-    _stdin(monkeypatch, {"tool_name": "Task", "session_id": "soft", "cwd": str(tmp_path)})
+    _stdin(monkeypatch, {"tool_name": "Agent", "session_id": "soft", "cwd": str(tmp_path)})
     assert budget.main() == 0  # warns, never blocks
     captured = capsys.readouterr()
     assert captured.err == ""

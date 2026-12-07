@@ -29,7 +29,7 @@ opinion. For a quick single-file diff lint, a single `reviewer` pass is enough �
    subagents cannot spawn subagents, these lenses must run at the **top level**; a lens claimed by
    the agent that wrote the code never ran. Prompt each **adversarially** ("assume problems exist; hunt them") and make
    it return a **structured** result: per finding — `severity`, `location`, `issue`, `evidence`,
-   `suggested fix`. Run them concurrently (Task fan-out; a Workflow when the user opted in).
+   `suggested fix`. Run them concurrently (`Agent` fan-out; a Workflow when the user opted in).
 3. **Verify** every substantive finding against the source before accepting it. Reviewers
    produce false positives and hallucinations — confirm the claim is real (open the file,
    re-run the check). Drop or downgrade what doesn't hold; record notable false alarms with

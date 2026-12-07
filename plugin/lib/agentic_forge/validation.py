@@ -31,6 +31,10 @@ __all__ = [
     "validate_skill",
     "validate_agent",
     "validate_manifest",
+    "ENGINES_KEY",
+    "ENGINES_MIN_FLOOR",
+    "claude_code_floor",
+    "validate_engines",
     "validate_python_compat",
     "validate_plugin",
     "validate_docs",
@@ -355,7 +359,7 @@ def validate_agent(agent_md: Path) -> Report:
             report.error(rel, f"name: {err}")
 
     # Runtime model routing (ADR 0046): the `model:` frontmatter must equal the committed,
-    # gate-validated tier policy, so live `Task` delegation can't drift from what was validated.
+    # gate-validated tier policy, so live `Agent` delegation can't drift from what was validated.
     expected_model = models.frontmatter_model(name)
     actual_model = fm.get("model")
     if actual_model is None:
@@ -629,6 +633,62 @@ def validate_manifest(plugin_dir: Path) -> Report:
         if key not in data:
             report.error("plugin/.claude-plugin/plugin.json", f"missing required key '{key}'")
     return report
+
+
+# The supported Claude Code versions (ADR 0119): plugin.json declares a floor as
+# `"engines": {"claude-code": ">=X.Y.Z"}`, and Claude Code does not install, update or load a plugin
+# outside that range (CHANGELOG 2.1.323). 2.1.323 is the first version that reads the key, so a
+# lower floor would say nothing; the floor only moves up, once per release.
+ENGINES_KEY = "claude-code"
+ENGINES_MIN_FLOOR = (2, 1, 323)
+_ENGINES_RANGE = re.compile(r">=(\d+)\.(\d+)\.(\d+)")
+
+
+def claude_code_floor(manifest: object) -> tuple[int, int, int] | None:
+    """The ``X.Y.Z`` of a manifest's ``engines["claude-code"]`` when it is exactly ``>=X.Y.Z``,
+    else None (absent, another range form, or not a manifest at all). Pure."""
+    engines = manifest.get("engines") if isinstance(manifest, dict) else None
+    value = engines.get(ENGINES_KEY) if isinstance(engines, dict) else None
+    match = _ENGINES_RANGE.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    major, minor, patch = (int(part) for part in match.groups())
+    return major, minor, patch
+
+
+def validate_engines(plugin_dir: Path) -> Report:
+    """plugin.json declares the supported Claude Code floor (ADR 0119), so it cannot silently go.
+
+    The value must be exactly ``>=X.Y.Z`` (no upper bound, no other range syntax) and at least
+    :data:`ENGINES_MIN_FLOOR`. Skipped when the manifest is missing or unreadable
+    (validate_manifest reports that). Run by ``dev/validate.py`` for this repository's plugin.
+    """
+    report = Report()
+    loc = "plugin/.claude-plugin/plugin.json"
+    try:
+        data = json.loads((plugin_dir / ".claude-plugin" / "plugin.json").read_text("utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return report
+    floor = claude_code_floor(data)
+    minimum = ".".join(str(part) for part in ENGINES_MIN_FLOOR)
+    if floor is None:
+        report.error(
+            loc,
+            f'engines["{ENGINES_KEY}"] must be a ">=X.Y.Z" floor (ADR 0119); '
+            f"found {_engines_value(data)!r}",
+        )
+    elif floor < ENGINES_MIN_FLOOR:
+        report.error(
+            loc,
+            f'engines["{ENGINES_KEY}"] floor {".".join(map(str, floor))} is below {minimum}, '
+            f"the first Claude Code that reads the key (ADR 0119)",
+        )
+    return report
+
+
+def _engines_value(manifest: object) -> object:
+    engines = manifest.get("engines") if isinstance(manifest, dict) else None
+    return engines.get(ENGINES_KEY) if isinstance(engines, dict) else engines
 
 
 MARKETPLACE = Path(".claude-plugin") / "marketplace.json"

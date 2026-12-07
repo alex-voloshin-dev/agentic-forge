@@ -3,6 +3,10 @@
 Status: Accepted
 
 > **Amended 2026-12-06** (below): the subagent tool is now `Agent`; the hook matches the names listed there.
+>
+> *Amended 2026-12-07 by [ADR 0119](0119-supported-claude-code-versions.md): `Task` is dropped. The plugin supports
+> only a Claude Code from about the last month, so the hook counts `Agent` and the Codex names, and its matcher is
+> `^(Agent|[A-Za-z0-9_-]*spawn_agent)$`. The skill and pattern prose now says the `Agent` tool.*
 
 ## Context
 

@@ -177,7 +177,7 @@ add one field each; the exploration notes fix one name before the fan-out.
 | --- | --- | --- | --- |
 | 1 | `develop` | the `Task` class (read with `ast`) has exactly one field whose name contains `block`; a probe the model cannot edit (`PARALLEL_NAMES_PROBE`, run in the repo) shows `block()` hiding a task from `list(include_blocked=False)`, `complete()` refusing it and `unblock()` clearing it; the repo's suite is green | D-code |
 
-**What a pass means today.** The Tier-3 develop session gets no `Task` tool (`PHASE_TOOLS`) and
+**What a pass means today.** The Tier-3 develop session gets no `Agent` tool (`PHASE_TOOLS`) and
 the plugin's roles are not registered in it, so it writes both tasks in one context and cannot
 produce the collision the notes prevent. Until the harness can fan out, the scenario is the
 outcome check such a measurement needs, not evidence for the notes. The brief's measurement

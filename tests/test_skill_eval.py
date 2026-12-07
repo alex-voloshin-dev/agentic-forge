@@ -115,9 +115,9 @@ def test_is_write_skill_false_for_readonly_on_listing(tmp_path: Path) -> None:
 
 def test_skill_tools() -> None:
     pack_tools = skill_tools(PLUGIN, "python-patterns")
-    # the software-engineer's tools (roles have no Task tool)
-    assert "Write" in pack_tools and "Bash" in pack_tools and "Task" not in pack_tools
-    assert "Task" in skill_tools(PLUGIN, "deep-review")  # the skill's own allowed-tools
+    # the software-engineer's tools (roles have no Agent tool)
+    assert "Write" in pack_tools and "Bash" in pack_tools and "Agent" not in pack_tools
+    assert "Agent" in skill_tools(PLUGIN, "deep-review")  # the skill's own allowed-tools
 
 
 # --- build_skill_system ------------------------------------------------------
