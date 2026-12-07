@@ -1,7 +1,7 @@
 ---
 name: plan
 description: Dependency-ordered WORK plan — break a technical design into implementation tasks with checkpoints and deferred items, in plan.md. Use to plan or sequence the engineering work, set the build order, or turn a design into a work plan. A test or QA plan is qa-test-strategy; not the design itself (architecture) or writing code (develop).
-allowed-tools: Read, Grep, Glob, Bash, Task, Write
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write
 ---
 
 # Plan (phase workflow)
@@ -20,7 +20,7 @@ requirements (`product`), or implementation (`develop`).
 
 > **Recall first** — pull the project's relevant prior decisions with its own search, else the
 > knowledge vault (see [knowledge-recall](../../patterns/knowledge-recall.md)); factor them in, pass
-> the top hits (path + one line why) in every `Task` prompt you send, and skip if nothing is found.
+> the top hits (path + one line why) in every `Agent` prompt you send, and skip if nothing is found.
 
 > **Deliver in isolation** — when a `<feature-slug>` is in play, write into the feature's
 > shared documentation worktree rather than the checkout, and deliver the result as a pull
@@ -52,7 +52,7 @@ requirements (`product`), or implementation (`develop`).
    body when the user points at it, without `handoff-load` as its gate, and say so in `plan.md`'s
    body ([handoff.md](../../patterns/handoff.md)).
 2. **Decompose.** Break the design's components into discrete, individually shippable tasks.
-3. **Sequence.** Delegate ordering to the built-in `Plan` agent (fork via `Task`): establish
+3. **Sequence.** Delegate ordering to the built-in `Plan` agent (spawned via the `Agent` tool): establish
    dependencies between tasks (a DAG — no cycles) and the build order.
 4. **Checkpoints & deferred.** Define verifiable checkpoints (milestones / definition of done
    per task) and an explicit list of deferred / out-of-scope items.
@@ -68,7 +68,7 @@ requirements (`product`), or implementation (`develop`).
    Then **read the file back** — `documents.plan.commands.handoff_load.shell`, the printed form of `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" handoff-load --path <path> --type plan` — and fix whatever it reports: this reads the file, so it sees the YAML you typed, and a single
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
    next phase cannot read (ADR 0096).
-6. **Skeptic pass (bounded).** Before handing off, fork a fresh `reviewer` (via `Task`) to attack
+6. **Skeptic pass (bounded).** Before handing off, spawn a fresh `reviewer` via the `Agent` tool to attack
    the plan adversarially — every design component **covered** by a task, the dependency graph
    **complete** (no missing edge that would break the build order) as well as acyclic, each task
    **independently shippable** with a **verifiable** checkpoint, and the deferred list **explicit**

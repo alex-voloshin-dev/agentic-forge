@@ -2301,10 +2301,11 @@ def tool_errored(payload: dict[str, Any]) -> bool:
 
 
 # The hook `tool_name`s of the tool that spawns a subagent — the budget hook counts exactly these.
-# - `Agent`, `Task`: Claude Code renamed `Task` to `Agent` in 2.1.63
-#   (https://code.claude.com/docs/en/sub-agents). The docs do not name the hook payload's
+# - `Agent`: Claude Code's subagent tool (renamed from `Task` in 2.1.63,
+#   https://code.claude.com/docs/en/sub-agents). The docs do not name the hook payload's
 #   `tool_name`; a local audit log has 158 `Agent` calls and no `Task` since 2026-11-02, and the
-#   budget, keyed on `Task` alone, never fired. `Task` stays for older versions.
+#   budget, keyed on `Task` alone, never fired. `Task` is not counted: the plugin requires a
+#   Claude Code from the last month (plugin.json `engines`, ADR 0119), long past the rename.
 # - `<namespace>spawn_agent`: Codex CLI, per openai/codex source at rust-v0.173.0. A `spawn_agent`
 #   call in the default or `multi_agent_v1` namespace reaches a hook as `spawn_agent` (matcher alias
 #   `Agent`; core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); in any other
@@ -2316,18 +2317,18 @@ def tool_errored(payload: dict[str, Any]) -> bool:
 # - Never an MCP tool: both hosts name those `mcp__<server>__<tool>`
 #   (https://code.claude.com/docs/en/hooks#match-mcp-tools), so `mcp__jobs__spawn_agent` is a
 #   server's tool that the prefix pattern alone would take for a spawn.
-_CLAUDE_SUBAGENT_TOOLS = frozenset({"Task", "Agent"})
+_CLAUDE_SUBAGENT_TOOL = "Agent"
 _CODEX_SPAWN_TOOL = re.compile(r"[A-Za-z0-9_-]*spawn_agent")
 
 
 def is_subagent_tool(name: object) -> bool:
-    """True if a hook payload's ``tool_name`` is a subagent spawn: exactly ``Task`` or ``Agent``
-    (Claude Code), or ``spawn_agent`` with an optional ``[A-Za-z0-9_-]`` namespace prefix (Codex
+    """True if a hook payload's ``tool_name`` is a subagent spawn: exactly ``Agent`` (Claude
+    Code), or ``spawn_agent`` with an optional ``[A-Za-z0-9_-]`` namespace prefix (Codex
     CLI) — but never an MCP tool (``mcp__…``). Anything else — a near name, a dotted name, a
     non-string — is not. Pure."""
     if not isinstance(name, str) or name.startswith("mcp__"):
         return False
-    return name in _CLAUDE_SUBAGENT_TOOLS or _CODEX_SPAWN_TOOL.fullmatch(name) is not None
+    return name == _CLAUDE_SUBAGENT_TOOL or _CODEX_SPAWN_TOOL.fullmatch(name) is not None
 
 
 def bump_and_check(counter_path: Path | str, *, soft: int, hard: int) -> Decision:

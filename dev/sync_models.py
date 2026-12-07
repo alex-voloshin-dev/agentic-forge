@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sync each subagent's ``model:`` frontmatter to the committed runtime tier policy (ADR 0046).
 
-The agent ``model`` frontmatter is what Claude Code reads when a skill delegates via ``Task``. This
+The agent ``model`` frontmatter is what Claude Code reads when a skill delegates via ``Agent``. This
 keeps it equal to ``models.VALIDATED_TIERS`` (resolved through ``models.frontmatter_model``) so live
 delegation runs each role at its gate-validated tier. ``--check`` (default) reports drift and exits
 non-zero (Tier-0 enforces the same invariant); ``--apply`` rewrites the lines.

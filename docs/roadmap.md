@@ -408,7 +408,7 @@ the largest, which composes connectors + the fix loop + outward actions).
 
 > **Status:** built (ADR 0043) and **runtime-complete (ADR 0046)** — the validated tier now drives
 > the agent `model:` frontmatter via a committed `VALIDATED_TIERS` policy (Tier-0-enforced,
-> `dev/sync_models.py`-synced), so live `Task` delegation runs each role at its gate-validated tier.
+> `dev/sync_models.py`-synced), so live `Agent` delegation runs each role at its gate-validated tier.
 > Shipped all-`default` until ADR 0114, which promoted `grader` and `qa-engineer` to `simple` after Tier-2 at
 > Sonnet 5.5; promote a tier via the gated flow in the eval-runbook. ADR 0116 adds the low-cost `reader` role of
 > the cheap-delegation pattern at `default`; its Tier-2 runs at both tiers are next, and a clerk role waits for `role_scope`.
@@ -418,7 +418,7 @@ the largest, which composes connectors + the fix loop + outward actions).
   design / security / adversarial review on opus.
 - **Fit / deps:** the `model` frontmatter field already exists and the runners take `--model`; this
   makes tiering a **deliberate, configurable policy** — a default tier per role / skill (read from
-  3), honoured by `Task` delegations and the runners. The `--baseline` A/B (ADR 0036) measures the
+  3), honoured by `Agent` delegations and the runners. The `--baseline` A/B (ADR 0036) measures the
   quality / cost trade-off per tier.
 - **Open questions:** which work is "simple enough" for a cheap tier (validated by Tier-2 *at that
   tier* — it must still clear the bar, else the role isn't eligible); mechanism (per-component

@@ -622,7 +622,7 @@ def test_audit_record_truncates_long_input_but_stays_valid_json() -> None:
 def test_audit_record_redacts_nested_structures() -> None:
     # a secret nested inside a dict/list value must still be redacted (recursive walk).
     payload = {
-        "tool_name": "Task",
+        "tool_name": "Agent",
         "tool_input": {
             "opts": {"key": "ghp_abcdefghijklmnopqrstuvwxyz0123"},
             "args": ["sk-ant-secret0123456789abcdef"],

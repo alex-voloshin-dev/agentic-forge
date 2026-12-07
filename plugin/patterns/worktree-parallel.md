@@ -21,7 +21,7 @@ parallelism (a single chain) degrades to the plain one-worktree flow — no orch
 2. **Exploration notes (per level with more than one task).** See
    [below](#exploration-notes-fix-the-shared-context-and-the-names); a one-task level skips it.
 3. **Fan out (per level).** Create one worktree per task off the base branch and run a
-   `software-engineer` in each **concurrently** (Task fan-out — [fan-out-fan-in.md](fan-out-fan-in.md)),
+   `software-engineer` in each **concurrently** (`Agent` fan-out — [fan-out-fan-in.md](fan-out-fan-in.md)),
    each scoped to its task, each **reading** the stack pack + `engineering-standards` from
    `${CLAUDE_PLUGIN_ROOT}/skills/<pack>/SKILL.md` (off the listing — `Read`, not invoke), and each
    brief pointing to the level's notes file when step 2 wrote one.
@@ -59,7 +59,7 @@ integrated code then has two names for one thing; the review can catch that only
    the table (name, type, default) and each task adds that definition verbatim, so the merge keeps
    one copy. When what they share is more than such a definition, run those tasks one after the
    other instead of in parallel.
-3. **Briefs point, they don't restate.** Each engineer's `Task` prompt gives the notes file's path
+3. **Briefs point, they don't restate.** Each engineer's `Agent` prompt gives the notes file's path
    in place of the shared context, binds the engineer to the names table, and asks it to report in
    its change summary any new name outside the table.
 

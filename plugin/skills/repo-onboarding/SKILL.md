@@ -1,7 +1,7 @@
 ---
 name: repo-onboarding
 description: Onboard to an unfamiliar codebase — map its structure, components, entry points, conventions and risks, and seed the knowledge base from it. Use to get oriented in or understand a new repo. Capturing or recalling a single decision is knowledge; not feature research (research) or code review (code-review).
-allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write, Edit
 ---
 
 # Repo onboarding (phase workflow)
@@ -34,7 +34,7 @@ NOTE
 If `vault-add-note` exits non-zero the note was NOT saved: report its error. Do not write the
 note by hand to get round it.
 
-1. **Analyze the code.** Fork `Explore` (via `Task`) to map the repo: the components/modules, the
+1. **Analyze the code.** Spawn `Explore` via the `Agent` tool to map the repo: the components/modules, the
    entry points (how it runs), the conventions (error handling, structure, testing), and the
    notable risks/gotchas. Detect the stack (`python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" stack-detect --repo .`) for context. Stay grounded — every
    claim must point at real code; do not invent modules or features.

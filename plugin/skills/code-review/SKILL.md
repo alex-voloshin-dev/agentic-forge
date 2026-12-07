@@ -1,7 +1,7 @@
 ---
 name: code-review
 description: Standard code review of a change — a diff, pull request or the develop-phase branch — for correctness, security, integration and style, with an approve/changes verdict and a review.md handoff. Use for a normal pre-merge review or the spine's review phase. For a deep, thorough, rigorous or adversarial review, or for reviewing docs or a design, use deep-review.
-allowed-tools: Read, Grep, Glob, Bash, Task, Write
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write
 ---
 
 # Code review (phase workflow)
@@ -21,7 +21,7 @@ as the spine's review step. Not for reviewing docs/design (use `deep-review`), w
 
 > **Recall first** — pull the project's relevant prior decisions with its own search, else the
 > knowledge vault (see [knowledge-recall](../../patterns/knowledge-recall.md)); factor them in, pass
-> the top hits (path + one line why) in every `Task` prompt you send, and skip if nothing is found.
+> the top hits (path + one line why) in every `Agent` prompt you send, and skip if nothing is found.
 
 Follow [multi-aspect-review.md](../../patterns/multi-aspect-review.md):
 

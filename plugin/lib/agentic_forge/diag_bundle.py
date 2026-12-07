@@ -579,11 +579,9 @@ def build_bundle(
     # The manifest ships INSIDE the plugin this lib runs from — the one authoritative location.
     # (`~/.claude/plugins/plugin.json` never existed; real bundles shipped without a version.)
     plugin_json = _read(_PLUGIN_ROOT / ".claude-plugin" / "plugin.json")
-    # Claude Code's install record: `installed_plugins.json` on current versions; the old
-    # `config.json` kept as a fallback for older installations.
-    installed_plugins = _read(home / ".claude" / "plugins" / "installed_plugins.json") or _read(
-        home / ".claude" / "plugins" / "config.json"
-    )
+    # Claude Code's install record. The pre-rename `plugins/config.json` is not read: the plugin
+    # supports only a Claude Code from the last month (ADR 0119).
+    installed_plugins = _read(home / ".claude" / "plugins" / "installed_plugins.json")
     manifest = plan_bundle(
         repo_name=repo.name or str(repo),
         collected_at=collected_at,

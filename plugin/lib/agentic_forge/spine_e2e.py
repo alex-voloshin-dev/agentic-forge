@@ -1093,7 +1093,7 @@ def _parallel_names() -> Scenario:
     """develop on a plan whose one level holds two tasks that both need a "blocked" state on the
     same model (ADR 0117). The checkpoints read the integrated code, not the process: one field,
     the tasks agreeing at runtime, the suite green. While the Tier-3 develop session cannot fan
-    out (its tools have no ``Task``, and the plugin's roles are not registered in it), the two
+    out (its tools have no ``Agent``, and the plugin's roles are not registered in it), the two
     tasks are written in one context, so a pass here is not yet evidence that the exploration
     notes prevent the collision; it is the outcome check that evidence will need."""
     slug = "task-blocking"

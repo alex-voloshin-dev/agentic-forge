@@ -1,5 +1,10 @@
 # Configuration
 
+**Requirements.** Claude Code 2.1.323 or later; the plugin supports Claude Code versions from about
+the last month ([ADR 0119](architecture/decisions/0119-supported-claude-code-versions.md)). The floor
+is `engines["claude-code"]` in `plugin/.claude-plugin/plugin.json`, moved up at each release; Claude
+Code does not install, update or load the plugin outside that range. Nothing here configures it.
+
 The plugin reads optional JSON config from two places, both validated against
 [`schemas/config.schema.json`](../plugin/schemas/config.schema.json):
 
@@ -34,7 +39,7 @@ repo, those four reviewer keys, `state.in_repo`, `knowledge.allow_external_vault
 | `diagnostics.enabled` | bool | `false` | Turn on the self-diagnostics log `~/.agentic-forge/state/<repo-slug>/diagnostics.jsonl` (ADR 0072) — guardrail denials, pipeline failures (ADR 0039). **This is "the logger."** Hook crashes are recorded regardless of this switch and announced once per session (ADR 0094); the file is rotated at session start under the `logs.*` bounds. |
 | `state.in_repo` | bool | `false` | Keep generated runtime state (diagnostics, audit, schedule, PR-watch queue) **inside** the project at `<repo>/.agentic-forge/` instead of the user-level state root. Off by default: the plugin must not write into a repo it does not own (ADR 0072). **User-level only: set it in `~/.agentic-forge/config.json`, and it then applies to every repo.** A value in a repo file is ignored with a warning, in both directions, unless it equals the value in effect, because a checkout must not choose where the plugin writes (ADR 0102). See [State and symlinks](#state-and-symlinks). The committed `config.json` is unaffected — configuration is the project's, state is the runtime's. `AGENTIC_FORGE_STATE_HOME` relocates the root when the default is not wanted. |
 | `knowledge.allow_external_vault` | bool | `false` | Read and write a knowledge vault whose directory resolves outside the repo (the nearest directory up holding a `.git` entry), for a vault you keep elsewhere and reach by a link. **User-level only: set it in `~/.agentic-forge/config.json`.** A value in a repo file is ignored with a warning, in both directions, unless it equals the value in effect, because a checkout can commit the link (ADR 0102). Only a real `true` counts. See [Vault notes and symlinks](#vault-notes-and-symlinks). |
-| `subagent_budget.soft` | int ≥ 0 | `25` | Per-session subagent spawns (calls to `Agent`, or `Task` on older Claude Code) past which the budget hook warns. |
+| `subagent_budget.soft` | int ≥ 0 | `25` | Per-session subagent spawns (calls to Claude Code's `Agent` tool, or Codex's `spawn_agent`) past which the budget hook warns. |
 | `subagent_budget.hard` | int ≥ 0 | `50` | Count past which the budget hook blocks further subagent spawns. |
 | `test_gate.skip` | bool | `false` | Skip the pre-commit test gate (the `commit_gate` hook). Read from `.agentic-forge/config.json` in the directory the commit acts on (the session's cwd, or where a plain `cd .. &&` or `git -C` in the command takes it within the same work tree), then the user-level file, as any key is: a file at the repo root does not reach a commit made in a package. **Set it in a separate call before the commit:** the hook runs before the command, so neither a file written nor a variable exported in the same call can reach it. See [What the test gate runs on](#what-the-test-gate-runs-on). |
 | `review.passes` | int ≥ 1 | `3` | Calibrates the **scheduled non-convergence scan** (`diagnostics.scan_reviews`) — the iteration at which a still-`changes` loop is flagged. The in-skill loops use the constant `handoff.REVIEW_LOOP_BUDGET` (3) and do **not** read this; raising it above 3 only moves the detector's threshold (ADR 0067). |

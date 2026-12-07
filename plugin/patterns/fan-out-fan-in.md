@@ -19,14 +19,14 @@ fan out only the independent sub-parts.
 
 1. **Partition** the work into independent units (by direction / component / aspect). State the
    unit list explicitly — it is the contract for the fan-out.
-2. **Spawn** one subagent per unit with the `Task` tool (declare `Task` in the skill's
+2. **Spawn** one subagent per unit with the `Agent` tool (declare `Agent` in the skill's
    `allowed-tools` and name the role per unit), each with a focused prompt
    and a **structured return contract** (so results compose) — a minimal unit envelope is
    `{unit, status, result, gaps[]}`; specializations refine `result` (e.g. review findings).
    Run concurrently; cap concurrency to the budget below.
    **Brief each unit with the recall hits:** the spawning session runs the recall itself (the
    project's own search if it has one, else `vault-recall`) and passes the top 5-8 hits, each a
-   path plus one line on why, in the `Task` prompt — never whole files; the role may `Read` the
+   path plus one line on why, in the `Agent` prompt — never whole files; the role may `Read` the
    cited files (see [knowledge-recall.md](knowledge-recall.md)).
 3. **Collect** results; a unit that fails returns empty rather than aborting the batch — keep
    going and record the gap.

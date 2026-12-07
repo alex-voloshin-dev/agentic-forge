@@ -1,7 +1,7 @@
 ---
 name: deep-review
 description: Deep, multi-lens review of docs, a design, architecture or a sizeable PR, every finding verified against the source, in one prioritized report. Use whenever the ask is for depth — a deep, thorough, rigorous or adversarial review, an audit for everything wrong, contradictions, gaps or risks, or a second opinion — even of a PR. A security audit is security-review; for a quick standard lint of a small diff use code-review.
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Task
+allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent
 ---
 
 # Deep review
@@ -32,7 +32,7 @@ app, or writing code.
    The pattern's external reviewer lens, if you add it, is
    `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <file> --repo <the repo it belongs to> --kind code`;
    its exit 3 is a lens that failed (not a skip): name it among the lenses lost in the report.
-   Run them concurrently with the Task tool — or, when the user has opted into multi-agent
+   Run them concurrently with the `Agent` tool — or, when the user has opted into multi-agent
    orchestration, with a Workflow built from
    [references/workflow-template.md](references/workflow-template.md) (canonical finding/verdict
    schemas, per-lens retry, loss disclosure — do not re-invent the harness per run). **Scale the

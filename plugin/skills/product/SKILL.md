@@ -1,7 +1,7 @@
 ---
 name: product
 description: Product requirements — turn an existing research brief INTO a PRD with goals, non-goals, success metrics, acceptance criteria and user stories, or assess the current product. Use to write a PRD, define requirements or acceptance criteria, or specify what to build. Producing the brief itself is research; not the technical design (architecture), task planning (plan), or market and pricing work (marketing).
-allowed-tools: Read, Grep, Glob, Bash, Task, Write
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write
 ---
 
 # Product (phase workflow)
@@ -25,7 +25,7 @@ acceptance criteria, user stories — or when a live PRD's requirements change (
 
 > **Recall first** — pull the project's relevant prior decisions with its own search, else the
 > knowledge vault (see [knowledge-recall](../../patterns/knowledge-recall.md)); factor them in, pass
-> the top hits (path + one line why) in every `Task` prompt you send, and skip if nothing is found.
+> the top hits (path + one line why) in every `Agent` prompt you send, and skip if nothing is found.
 
 > **Deliver in isolation** — when a `<feature-slug>` is in play, write into the feature's
 > shared documentation worktree rather than the checkout, and deliver the result as a pull
@@ -78,7 +78,7 @@ acceptance criteria, user stories — or when a live PRD's requirements change (
    Then **read the file back** — `documents.prd.commands.handoff_load.shell`, the printed form of `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" handoff-load --path <path> --type prd` — and fix whatever it reports: this reads the file, so it sees the YAML you typed, and a single
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
    next phase cannot read (ADR 0096).
-6. **Skeptic pass (bounded).** Before handing off, fork a fresh `reviewer` (via `Task`) to
+6. **Skeptic pass (bounded).** Before handing off, spawn a fresh `reviewer` via the `Agent` tool to
    challenge the draft adversarially — every acceptance criterion **testable**, every success
    metric **measurable**, the **non-goals complete**, and each requirement **traceable to the
    brief** — then revise worst-first. **External reviewer lens (on by default, ADR 0057):** when

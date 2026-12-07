@@ -24,7 +24,7 @@ Common Claude Code extensions (use only when needed):
   model-invocable and its description **still sits in the listing** — it saves no budget.
 - `allowed-tools` — pre-approve tools while active (e.g. `Read, Write, Edit, Grep, Glob`).
 - `context: fork` + `agent` — a Claude Code field binding the skill to one subagent type;
-  **this plugin does not use it** — skills delegate at runtime via the `Task` tool instead.
+  **this plugin does not use it** — skills delegate at runtime via the `Agent` tool instead.
 - `paths` — glob(s) that gate auto-loading to matching files.
 - `argument-hint`, `arguments`, `model`, `effort` — as documented.
 

@@ -9,6 +9,9 @@
   },
   "homepage": "https://voloshin.net",
   "license": "MIT",
+  "engines": {
+    "claude-code": ">=2.1.323"
+  },
   "keywords": [
     "sdlc",
     "skills",

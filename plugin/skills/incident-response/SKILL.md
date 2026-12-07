@@ -1,7 +1,7 @@
 ---
 name: incident-response
 description: Incident response for a production outage — classify severity (sev1-4), capture impact and timeline, coordinate mitigation, and draft the postmortem. Use for an outage or production issue, to triage an incident, or to write a postmortem. Not routine deploy health checks (deploy-watch) or cutting a release (release).
-allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write, Edit
 ---
 
 # Incident response (phase workflow)
@@ -48,8 +48,8 @@ python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" incident-classify --outage --data-l
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
    next phase cannot read (ADR 0096).
 4. **Mitigate first, then root-cause.** Prioritize the fastest safe mitigation (a workaround or a
-   rollback) over a root-cause fix. For an actual code fix or a security angle, fork the relevant
-   role (`software-engineer` / `security-engineer`) via `Task`; keep the incident record updated.
+   rollback) over a root-cause fix. For an actual code fix or a security angle, spawn the relevant
+   role (`software-engineer` / `security-engineer`) via the `Agent` tool; keep the incident record updated.
 5. **Postmortem.** Once resolved, complete the timeline, the root cause, and concrete action items
    (no blame).
 

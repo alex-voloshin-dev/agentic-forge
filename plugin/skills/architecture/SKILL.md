@@ -1,7 +1,7 @@
 ---
 name: architecture
 description: Technical design of a feature or module from a PRD — components, key decisions as ADRs, and risks. Use to design the architecture or technical approach, decide how to build it, or write a tech design or an ADR. This is the how; not requirements (product), task breakdown (plan), or building it (develop).
-allowed-tools: Read, Grep, Glob, Bash, Write, Task
+allowed-tools: Read, Grep, Glob, Bash, Write, Agent
 ---
 
 # Architecture (phase workflow)
@@ -21,7 +21,7 @@ task breakdown (`plan`), or implementation (`develop`).
 
 > **Recall first** — pull the project's relevant prior decisions with its own search, else the
 > knowledge vault (see [knowledge-recall](../../patterns/knowledge-recall.md)); factor them in, pass
-> the top hits (path + one line why) in every `Task` prompt you send, and skip if nothing is found.
+> the top hits (path + one line why) in every `Agent` prompt you send, and skip if nothing is found.
 
 > **Deliver in isolation** — when a `<feature-slug>` is in play, write into the feature's
 > shared documentation worktree rather than the checkout, and deliver the result as a pull
@@ -62,7 +62,7 @@ task breakdown (`plan`), or implementation (`develop`).
    synthesize.
 3. **Weigh real alternatives** for each decision; honor stated constraints (a constraint that
    forces a trade-off becomes a risk).
-4. **Delegate the write-up** to the `architect` role (fork via the `Task` tool): it produces
+4. **Delegate the write-up** to the `architect` role (spawned via the `Agent` tool): it produces
    `tech-design.md` (frontmatter `type`, `feature`, `status`, `decisions`, `components`, `risks`,
    and `review_decision: revise` until the loop exits;
    **valid YAML — quote any value containing a colon**, e.g. a risk describing `{"high": 0}`, or the
@@ -82,7 +82,7 @@ task breakdown (`plan`), or implementation (`develop`).
    fix whatever it reports: this reads the file, so it sees the YAML you typed, and a single
    malformed value (a flow sequence with prose after it, an unquoted `:`) leaves an artifact the
    next phase cannot read (ADR 0096).
-6. **Skeptic pass (bounded).** Before handing off, fork a fresh `reviewer` (via `Task`) to attack
+6. **Skeptic pass (bounded).** Before handing off, spawn a fresh `reviewer` via the `Agent` tool to attack
    the design adversarially — each ADR alternative **genuinely weighed** (not a strawman), every PRD
    goal **traced** to a component or decision, every risk carrying a **mitigation**, and the
    component boundaries / failure modes **sound** — then revise worst-first. For a large or

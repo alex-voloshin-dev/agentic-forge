@@ -1,7 +1,7 @@
 ---
 name: develop
 description: Implement a planned or requested code change — code and tests, a review gate, then test hardening, with isolation and review scaled to the change. Use to implement, build, or write the code for a plan step, a feature, or a small change. Not designing it (architecture), task breakdown (plan), or reviewing existing code only (code-review).
-allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write, Edit
 ---
 
 # Develop (phase workflow)
@@ -21,7 +21,7 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
 
 > **Recall first** — pull the project's relevant prior decisions with its own search, else the
 > knowledge vault (see [knowledge-recall](../../patterns/knowledge-recall.md)); factor them in, pass
-> the top hits (path + one line why) in every `Task` prompt you send, and skip if nothing is found.
+> the top hits (path + one line why) in every `Agent` prompt you send, and skip if nothing is found.
 
 1. **Read inputs; fix the slug; detect the stack.** With a `<feature-slug>` known (named, or from
    the request), find the feature's documents where the repository keeps them —
@@ -65,13 +65,13 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    `security-engineer` when it touches input handling, auth, secrets or dependencies), then QA on
    that checkout. The review and QA gates still apply; only the fan-out is gone.
 3. **Implement (per task, concurrently).** For each task in the level, spawn a
-   [`software-engineer`](../../agents/software-engineer.md) (via `Task`, **not the `fork` subagent
+   [`software-engineer`](../../agents/software-engineer.md) (via the `Agent` tool, **not the `fork` subagent
    type** — [subagent-type rule](../../patterns/fan-out-fan-in.md#choosing-the-subagent-type)) into **its own worktree**;
    each re-derives the stack profile there (the same `stack-detect`, so the result matches step 1)
    and **`Read`s the knowledge packs from disk** — `${CLAUDE_PLUGIN_ROOT}/skills/engineering-standards/SKILL.md`,
    then `${CLAUDE_PLUGIN_ROOT}/skills/<pack>/SKILL.md` for the profile's pack (e.g. `python-patterns`;
    `stack-detect`'s `pack_paths` lists both in reading order; off the listing, so read, never
-   invoked). Pass the resolved paths in the `Task` prompt, since a subagent inherits none of this
+   invoked). Pass the resolved paths in the `Agent` prompt, since a subagent inherits none of this
    context. When step 2 wrote notes, the brief points to the notes file instead of restating the
    context, and holds the engineer to its names. If the profile has no pack, the standards + the profile's toolchain. It writes the code
    and its tests in its worktree, and reports files/tests/assumptions. Keep each change scoped to

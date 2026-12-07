@@ -111,7 +111,7 @@ the session uses the project's own search when it has one (a search server the r
 configures in its `.mcp.json`, or a search command or server documented in the repo's `AGENTS.md` /
 `CLAUDE.md`; never a user-level cloud connector such as Notion, Google Drive or a web search,
 whatever its name), and otherwise `af.py vault-recall`, then passes the top 5-8 hits (a path plus one line on why) in each
-`Task` prompt — never whole files. A role may still `Read` a cited file. The same sentence is in
+`Agent` prompt — never whole files. A role may still `Read` a cited file. The same sentence is in
 the spine skills' **Recall first** line and in
 [patterns/fan-out-fan-in.md](../../plugin/patterns/fan-out-fan-in.md)'s spawn step. A repo-level
 search-command setting and an MCP wildcard in the role tools were considered and not taken: the

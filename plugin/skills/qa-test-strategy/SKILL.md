@@ -1,7 +1,7 @@
 ---
 name: qa-test-strategy
 description: Test strategy for a change or feature — risk areas, test levels (unit, integration, e2e, perf, security) and prioritized test cases. Use whenever the ask is what or how to test — a test strategy, a QA or test plan, which levels to test at. Not a work plan (plan), writing the tests (develop), or reviewing code (code-review).
-allowed-tools: Read, Grep, Glob, Bash, Task, Write, Edit
+allowed-tools: Read, Grep, Glob, Bash, Agent, Write, Edit
 ---
 
 # QA test strategy (phase workflow)
@@ -22,7 +22,7 @@ reviewing already-written code (`code-review`), or assembling a release (`releas
 
 1. **Read the inputs.** Load the feature/`plan.md`/`tech-design.md` or the code under change, and
    detect the stack (`python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" stack-detect --repo <repo>`) so the levels and tools match the repo.
-2. **Delegate the analysis — plan only.** Fork the `qa-engineer` role (via `Task`) with the
+2. **Delegate the analysis — plan only.** Spawn the `qa-engineer` role via the `Agent` tool with the
    feature/code and the question "what are the risk areas, the right test levels, and the cases
    that matter?" — and say **plan only: design the strategy and the test list; do not create or
    edit files, do not run the suite**. The role's standing prompt writes and runs tests; this phase

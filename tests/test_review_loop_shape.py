@@ -44,10 +44,10 @@ def _skill(name: str) -> tuple[dict[str, object], str]:
 @pytest.mark.parametrize("skill", sorted(REVIEW_LOOP_SKILLS))
 def test_skill_can_reach_the_tools_its_body_calls(skill: str) -> None:
     # `allowed-tools` is a real restriction: without Bash the library calls in the body are dead
-    # instructions, and without Task the loop cannot fork a reviewer.
+    # instructions, and without `Agent` the loop cannot spawn a reviewer.
     tools = str(_skill(skill)[0].get("allowed-tools", ""))
     assert "Bash" in tools, f"{skill} calls lib functions but cannot run them"
-    assert "Task" in tools, f"{skill} must fork a reviewer"
+    assert "Agent" in tools, f"{skill} must spawn a reviewer"
 
 
 @pytest.mark.parametrize("skill", sorted(REVIEW_LOOP_SKILLS))

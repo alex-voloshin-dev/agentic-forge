@@ -66,7 +66,7 @@ These are Claude Code capabilities we use directly rather than reimplement:
   descriptions. (`user-invocable: false` only hides a skill from the user's `/` menu — its
   description still counts against the budget; `disable-model-invocation: true` removes a
   skill from the listing.)
-- **Forked skills / subagents** — the `Task` tool spawns subagents (the convention this plugin
+- **Forked skills / subagents** — the `Agent` tool spawns subagents (the convention this plugin
   uses for delegation + fan-out/fan-in); `context: fork` + `agent` is an alternative Claude Code
   mechanism (binds a skill to one subagent type) that the plugin does not use.
 - **Fan-out / fan-in** — partition work into independent units, run one subagent each in

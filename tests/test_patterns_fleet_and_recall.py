@@ -157,6 +157,6 @@ def test_every_spine_skill_recalls_once_and_briefs_its_roles(skill: str) -> None
     assert (
         "**Recall first** — pull the project's relevant prior decisions with its own search, "
         "else the knowledge vault (see [knowledge-recall](../../patterns/knowledge-recall.md)); "
-        "factor them in, pass the top hits (path + one line why) in every `Task` prompt you "
+        "factor them in, pass the top hits (path + one line why) in every `Agent` prompt you "
         "send, and skip if nothing is found." in text
     )

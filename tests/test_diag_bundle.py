@@ -420,12 +420,12 @@ def test_build_bundle_ships_the_real_plugin_manifest_and_version(tmp_path: Path)
         assert f"plugin: agentic-forge {manifest['version']}" in env
 
 
-def test_build_bundle_reads_installed_plugins_record_with_legacy_fallback(tmp_path: Path) -> None:
+def test_build_bundle_reads_installed_plugins_record(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     _seed_repo(repo)
 
-    home = tmp_path / "home"  # current Claude Code layout: installed_plugins.json
+    home = tmp_path / "home"  # Claude Code's install record: installed_plugins.json
     plugins = home / ".claude" / "plugins"
     plugins.mkdir(parents=True)
     (plugins / "installed_plugins.json").write_text('{"plugins": {"agentic-forge": {}}}')
@@ -437,17 +437,23 @@ def test_build_bundle_reads_installed_plugins_record_with_legacy_fallback(tmp_pa
         )
         assert "agentic-forge" in record
 
-    legacy_home = tmp_path / "home2"  # pre-rename layout: plugins/config.json
-    legacy_plugins = legacy_home / ".claude" / "plugins"
-    legacy_plugins.mkdir(parents=True)
-    (legacy_plugins / "config.json").write_text('{"repositories": {}}')
-    out2 = tmp_path / "b2.zip"
-    diag_bundle.build_bundle(repo, out2, home=legacy_home, now=_NOW)
-    with zipfile.ZipFile(out2) as zf:
-        record = next(
-            zf.read(n).decode() for n in zf.namelist() if n.endswith("installed_plugins.json")
-        )
-        assert "repositories" in record
+
+def test_build_bundle_does_not_read_the_pre_rename_plugin_registry(tmp_path: Path) -> None:
+    """The old `plugins/config.json` belongs to a Claude Code older than the supported window
+    (ADR 0119): it is not read, so no install record ships from it."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _seed_repo(repo)
+    home = tmp_path / "home"
+    plugins = home / ".claude" / "plugins"
+    plugins.mkdir(parents=True)
+    (plugins / "config.json").write_text('{"repositories": {}}')
+    out = tmp_path / "b.zip"
+    diag_bundle.build_bundle(repo, out, home=home, now=_NOW)
+    with zipfile.ZipFile(out) as zf:
+        assert not any(n.endswith("installed_plugins.json") for n in zf.namelist())
+        assert not any("repositories" in zf.read(n).decode("utf-8", "replace")
+                       for n in zf.namelist())
 
 
 def test_manifest_version_tolerates_garbage() -> None:

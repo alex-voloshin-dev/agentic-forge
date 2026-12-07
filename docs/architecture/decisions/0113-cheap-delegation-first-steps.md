@@ -70,6 +70,9 @@ project's rules on purpose, so dropping it from them waits for an A/B.
 - The grader's field has no effect on the eval harness: `run_agent_evals` and `run_skill_evals` pass the role body as
   the system prompt and never read this field. It acts only when a session delegates to `grader` live. On a Claude
   Code older than 2.1.271 the field is ignored and the grader loads CLAUDE.md as before.
+
+  *Note 2026-12-07: "2.1.271 or later" is now always true; the plugin requires 2.1.323 or later
+  ([ADR 0119](0119-supported-claude-code-versions.md)).*
 - Tier-0 pins both: the pattern's load-bearing wording and its index entries, and that `grader` is the only role that
   omits CLAUDE.md.
 

@@ -31,7 +31,7 @@ session has the project's MCP tools and a shell, so it does the search once and 
   repository, and searches other data. Do not recall through one.
 - **Otherwise use `vault-recall`** (step 1 below) — the fallback that works in every repo with a
   vault.
-- **Pass the top hits in the `Task` prompt**, bounded: the top 5-8, each a path plus one line on
+- **Pass the top hits in the `Agent` prompt**, bounded: the top 5-8, each a path plus one line on
   why it matters to this unit. Never paste whole files into the prompt.
 - **A role may still `Read` the cited files**: the hits are pointers, not the content. A role
   briefed without hits (the vault was empty, nothing matched) proceeds without them.
@@ -43,7 +43,7 @@ session has the project's MCP tools and a shell, so it does the search once and 
    (ranked) or the `knowledge` skill. Use the phase's subject as the query (the feature slug + the
    phase's concern, e.g. "auth", "rate limiting"). Notes in every folder of the vault are ranked
    (`decisions/`, `learnings/`, ...), and each result's `path` is the file to read.
-1b. **Brief the roles.** Every `Task` the phase spawns carries the top hits (paths + one line why),
+1b. **Brief the roles.** Every `Agent` call the phase makes carries the top hits (paths + one line why),
    as above; the role does not recall again.
 2. **Factor in.** Let recalled decisions shape the output; don't silently contradict a settled
    decision — call it out if you must diverge.
