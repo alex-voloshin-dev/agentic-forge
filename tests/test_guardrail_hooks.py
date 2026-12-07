@@ -232,10 +232,11 @@ def test_commit_gate_main_allows_when_gate_passes(monkeypatch, tmp_path: Path) -
 # `spawn_agent` (default / `multi_agent_v1` namespace) or `<namespace>spawn_agent` for any other,
 # configurable namespace (`collaboration` by default for v2), per openai/codex source at
 # rust-v0.173.0 (core/src/tools/registry.rs:1273-1281, core/src/tools/mod.rs:53-67,
-# tools/src/indirect_namespace_prefixes.rs:65-81); not exercised against a live Codex here.
+# tools/src/indirect_namespace_prefixes.rs:65-81); a namespace may contain `-`
+# (core/src/config/mod.rs:3216-3257). Not exercised against a live Codex here.
 SUBAGENT_TOOL_NAMES = [
     "Task", "Agent", "spawn_agent", "collaborationspawn_agent", "agentsspawn_agent",
-    "multi_agent_v1spawn_agent",
+    "multi_agent_v1spawn_agent", "my-agentsspawn_agent",
 ]
 # Near names a hook could receive (Claude Code's TaskCreate / TaskOutput are not spawns), a dotted
 # form no hook receives, and values that are not a name at all.
@@ -243,6 +244,9 @@ NOT_SUBAGENT_TOOLS: list[object] = [
     "Bash", "Read", "Skill", "TaskCreate", "TaskOutput", "agent", "Agents", "spawn_agents",
     "spawn_agentx", "collaboration.spawn_agent", "", None, ["Agent"],
 ]
+# MCP tools (`mcp__<server>__<tool>`, https://code.claude.com/docs/en/hooks#match-mcp-tools) are a
+# server's tools, never a spawn, whatever their last part is called.
+MCP_TOOLS = ["mcp__jobs__spawn_agent", "mcp__x__Agent", "mcp__x__Task"]
 
 
 @pytest.mark.parametrize("tool", SUBAGENT_TOOL_NAMES)
@@ -250,7 +254,7 @@ def test_is_subagent_tool_accepts_the_spawn_tool_names(tool: str) -> None:
     assert guardrails.is_subagent_tool(tool)
 
 
-@pytest.mark.parametrize("tool", NOT_SUBAGENT_TOOLS)
+@pytest.mark.parametrize("tool", NOT_SUBAGENT_TOOLS + MCP_TOOLS)
 def test_is_subagent_tool_rejects_everything_else(tool: object) -> None:
     assert not guardrails.is_subagent_tool(tool)
 
@@ -268,7 +272,7 @@ def test_budget_allows_then_warns_then_blocks(monkeypatch, tmp_path: Path, tool:
     assert blocked.block and "subagent budget exceeded (5 > hard cap 4)" in blocked.message
 
 
-@pytest.mark.parametrize("tool", NOT_SUBAGENT_TOOLS)
+@pytest.mark.parametrize("tool", NOT_SUBAGENT_TOOLS + MCP_TOOLS)
 def test_budget_ignores_other_tools_and_does_not_count_them(
     monkeypatch, tmp_path: Path, tool: object
 ) -> None:
@@ -284,7 +288,7 @@ def test_budget_ignores_other_tools_and_does_not_count_them(
     assert (tmp_path / "agentic-forge-budget-mixed").read_text(encoding="utf-8") == "1"
 
 
-BUDGET_MATCHER = "^(Task|Agent|[A-Za-z0-9_]*spawn_agent)$"
+BUDGET_MATCHER = "^(Task|Agent|[A-Za-z0-9_-]*spawn_agent)$"
 
 
 def _budget_matcher() -> str:
@@ -313,6 +317,9 @@ def test_the_budget_matcher_lets_through_exactly_the_spawn_tool_names() -> None:
         if isinstance(tool, str):
             assert not re.fullmatch(matcher, tool), tool
             assert not re.search(matcher, tool), tool
+    # MCP_TOOLS are left out on purpose: `mcp__jobs__spawn_agent` fits `[A-Za-z0-9_-]*spawn_agent`,
+    # and excluding it needs look-around. The matcher may let it through; `is_subagent_tool`
+    # refuses it (tested above), so it is never counted.
 
 
 def test_budget_main_blocks(monkeypatch, tmp_path: Path, capsys) -> None:
