@@ -16,22 +16,29 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   blocked. The docs do not name the hook payload's `tool_name`; one maintainer's local audit log has 158
   `Agent` calls and no `Task` call since 2026-11-02. Now one helper, `guardrails.is_subagent_tool`,
   decides what is a spawn: a `tool_name` of exactly `Task` or `Agent`, or `spawn_agent` with an optional
-  `[A-Za-z0-9_]` prefix (any `<namespace>spawn_agent`, Codex CLI's name). `budget.py` counts only those;
-  every other tool, `TaskCreate` and `TaskOutput` included, is ignored and never touches the counter. The
-  hook is registered on the matcher `^(Task|Agent|[A-Za-z0-9_]*spawn_agent)$`: anchored, no look-around,
-  so it reads the same as a JavaScript or a Rust regex. Both hosts evaluate a matcher that is not plain
-  names as a regex (Claude Code's hooks docs; Codex per openai/codex source at rust-v0.173.0,
-  hooks/src/engine/matcher.rs:12-22), and `budget.py`'s own check keeps the count exact whatever a
-  matcher lets through. `Task` stays for Claude Code before 2.1.63. The Codex names are there because
-  Codex was observed installing this plugin on one machine (codex-cli 0.173.0, `codex plugin list`,
-  2026-12-06). Per openai/codex source at rust-v0.173.0, a spawn in the default or `multi_agent_v1`
-  namespace reaches a hook as `spawn_agent` with the matcher alias `Agent`
+  `[A-Za-z0-9_-]` prefix (any `<namespace>spawn_agent`, Codex CLI's name), and never an MCP tool: a name
+  starting `mcp__` is not a spawn, since both hosts name MCP tools `mcp__<server>__<tool>` ([hooks
+  docs](https://code.claude.com/docs/en/hooks#match-mcp-tools)). `budget.py` counts only those; every
+  other tool, `TaskCreate`, `TaskOutput` and `mcp__jobs__spawn_agent` included, is ignored and never
+  touches the counter. The hook is registered on the matcher `^(Task|Agent|[A-Za-z0-9_-]*spawn_agent)$`:
+  anchored, no look-around, so it reads the same as a JavaScript or a Rust regex. Both hosts evaluate a
+  matcher that is not plain names as a regex (Claude Code's hooks docs; Codex per openai/codex source at
+  rust-v0.173.0, hooks/src/engine/matcher.rs:12-22). The matcher can let an MCP tool such as
+  `mcp__jobs__spawn_agent` through (excluding it would need look-around); `budget.py`'s own check is what
+  decides, so the count stays exact whatever a matcher lets through. Confirmed live on Claude Code,
+  2026-12-06: with `AGENTIC_FORGE_SUBAGENT_HARD=0`, a `claude -p` spawn on this change was blocked with
+  "subagent budget exceeded (1 > hard cap 0)" (tool name `Agent`, the anchored matcher fired), where the
+  previous release let it through. `Task` stays for Claude Code before 2.1.63. The Codex names are there
+  because Codex was observed installing this plugin on one machine (codex-cli 0.173.0, `codex plugin
+  list`, 2026-12-06). Per openai/codex source at rust-v0.173.0, a spawn in the default or
+  `multi_agent_v1` namespace reaches a hook as `spawn_agent` with the matcher alias `Agent`
   (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); in any other namespace the
-  hook name is namespace + name with no alias (core/src/tools/mod.rs:53-67), and the namespace is
+  hook name is namespace + name with no alias (core/src/tools/mod.rs:53-67); the namespace is
   configurable, `collaboration` by default for multi-agent v2
-  (tools/src/indirect_namespace_prefixes.rs:65-81). None of this was exercised against a live Codex here.
-  Tests hold the matcher to every counted name and none of the ignored ones, and the hook smoke now
-  spawns with `Agent`.
+  (tools/src/indirect_namespace_prefixes.rs:65-81), and may contain `-`
+  (core/src/config/mod.rs:3216-3257). None of the Codex behaviour was exercised against a live Codex
+  here. Tests hold the matcher to every counted name and none of the ignored non-MCP ones, and the hook
+  smoke now spawns with `Agent`.
 
 ## [2026.12.1] - 2026-12-05
 

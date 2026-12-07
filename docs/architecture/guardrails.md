@@ -302,21 +302,26 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   training set — on a stand ADR 0090 then found empty, so the null result is uninterpretable; it
   stays off because the honest baseline left it nothing to fix (ADR 0091). Fails open and records
   the crash.
-- **budgets** (`PreToolUse` / `^(Task|Agent|[A-Za-z0-9_]*spawn_agent)$`, `budget.py`) — a per-session subagent
+- **budgets** (`PreToolUse` / `^(Task|Agent|[A-Za-z0-9_-]*spawn_agent)$`, `budget.py`) — a per-session subagent
   counter; **warns** over the soft cap and **blocks** over the hard cap (`AGENTIC_FORGE_SUBAGENT_SOFT` / `_HARD`).
   It counts a call whose `tool_name` `guardrails.is_subagent_tool` accepts: exactly `Agent` (Claude Code 2.1.63
-  renamed `Task` to `Agent`, [sub-agents docs](https://code.claude.com/docs/en/sub-agents); the hook keyed on `Task`
-  alone and never fired after) or `Task` (earlier versions), or any `<namespace>spawn_agent` (`[A-Za-z0-9_]*`
-  prefix, Codex CLI). Any other tool, `TaskCreate` and `TaskOutput` included, passes through and leaves the counter
-  alone. The matcher is anchored and has no look-around, so a JavaScript and a Rust regex engine read it alike; both
-  hosts evaluate a matcher that is not plain names as a regex, and whatever it lets through, the handler's own check
-  decides what is counted. The Codex names follow openai/codex source at rust-v0.173.0, not a live Codex run: the
-  default and `multi_agent_v1` spawn tool reaches a hook as `spawn_agent` with the alias `Agent`
-  (core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); any other namespace gives namespace +
-  name with no alias (core/src/tools/mod.rs:53-67), and the namespace is configurable, `collaboration` by default
-  for multi-agent v2 (tools/src/indirect_namespace_prefixes.rs:65-81); a matcher of only `[A-Za-z0-9_|]` is an exact
-  list, anything else a regex (hooks/src/engine/matcher.rs:12-22). The counter is a file per session in the temp
-  directory.
+  renamed `Task` to `Agent`, [sub-agents docs](https://code.claude.com/docs/en/sub-agents); the hook keyed on
+  `Task` alone and never fired after) or `Task` (earlier versions), or any `<namespace>spawn_agent`
+  (`[A-Za-z0-9_-]*` prefix, Codex CLI) — but never an MCP tool: a name starting `mcp__` is refused, since both
+  hosts name MCP tools `mcp__<server>__<tool>` ([hooks
+  docs](https://code.claude.com/docs/en/hooks#match-mcp-tools)). Any other tool, `TaskCreate`, `TaskOutput` and
+  `mcp__jobs__spawn_agent` included, passes through and leaves the counter alone. The matcher is anchored and has
+  no look-around, so a JavaScript and a Rust regex engine read it alike; both hosts evaluate a matcher that is not
+  plain names as a regex. It can let an MCP tool such as `mcp__jobs__spawn_agent` through (excluding it would need
+  look-around): the handler's own check decides what is counted, whatever the matcher lets through. Confirmed live
+  on Claude Code on 2026-12-06 (a spawn named `Agent` blocked at `AGENTIC_FORGE_SUBAGENT_HARD=0`). The Codex names
+  follow openai/codex source at rust-v0.173.0, not a live Codex run: the default and `multi_agent_v1` spawn tool
+  reaches a hook as `spawn_agent` with the alias `Agent` (core/src/tools/registry.rs:1273-1281,
+  core/src/tools/hook_names.rs:41-52); any other namespace gives namespace + name with no alias
+  (core/src/tools/mod.rs:53-67); the namespace is configurable, `collaboration` by default for multi-agent v2
+  (tools/src/indirect_namespace_prefixes.rs:65-81), and may contain `-` (core/src/config/mod.rs:3216-3257); a
+  matcher of only `[A-Za-z0-9_|]` is an exact list, anything else a regex (hooks/src/engine/matcher.rs:12-22). The
+  counter is a file per session in the temp directory.
 - **role scope** (`PreToolUse` / every tool but Read, Grep and Glob, `role_scope.py`) — holds the
   read-only roles (`reviewer`, `security-engineer`, `grader`, `architect`, `reader`) to their tool scope in
   every permission mode, by allowlist, and runs a lens's git call in a hardened form; silent for

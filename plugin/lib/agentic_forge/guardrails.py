@@ -2310,17 +2310,22 @@ def tool_errored(payload: dict[str, Any]) -> bool:
 #   `Agent`; core/src/tools/registry.rs:1273-1281, core/src/tools/hook_names.rs:41-52); in any other
 #   namespace the hook name is namespace + name, unseparated (core/src/tools/mod.rs:53-67), e.g.
 #   multi-agent v2's default `collaboration` gives `collaborationspawn_agent`, with no alias, and
-#   the namespace is configurable (tools/src/indirect_namespace_prefixes.rs:65-81). Not exercised
-#   against a live Codex here.
+#   the namespace is configurable (tools/src/indirect_namespace_prefixes.rs:65-81) and may contain
+#   `-` (namespace validation, core/src/config/mod.rs:3216-3257). Not exercised against a live
+#   Codex here.
+# - Never an MCP tool: both hosts name those `mcp__<server>__<tool>`
+#   (https://code.claude.com/docs/en/hooks#match-mcp-tools), so `mcp__jobs__spawn_agent` is a
+#   server's tool that the prefix pattern alone would take for a spawn.
 _CLAUDE_SUBAGENT_TOOLS = frozenset({"Task", "Agent"})
-_CODEX_SPAWN_TOOL = re.compile(r"[A-Za-z0-9_]*spawn_agent")
+_CODEX_SPAWN_TOOL = re.compile(r"[A-Za-z0-9_-]*spawn_agent")
 
 
 def is_subagent_tool(name: object) -> bool:
     """True if a hook payload's ``tool_name`` is a subagent spawn: exactly ``Task`` or ``Agent``
-    (Claude Code), or ``spawn_agent`` with an optional ``[A-Za-z0-9_]`` namespace prefix (Codex
-    CLI). Anything else — a near name, a dotted name, a non-string — is not. Pure."""
-    if not isinstance(name, str):
+    (Claude Code), or ``spawn_agent`` with an optional ``[A-Za-z0-9_-]`` namespace prefix (Codex
+    CLI) — but never an MCP tool (``mcp__…``). Anything else — a near name, a dotted name, a
+    non-string — is not. Pure."""
+    if not isinstance(name, str) or name.startswith("mcp__"):
         return False
     return name in _CLAUDE_SUBAGENT_TOOLS or _CODEX_SPAWN_TOOL.fullmatch(name) is not None
 

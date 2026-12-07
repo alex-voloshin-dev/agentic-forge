@@ -79,21 +79,27 @@ call since 2026-11-02. The budget hook was registered on the matcher `Task` and,
 counted only a `tool_name` of `Task`. So on current Claude Code neither cap ever fired.
 
 - **The names, in one place.** `guardrails.is_subagent_tool` decides what is a spawn: a `tool_name` of exactly
-  `Agent` (Claude Code 2.1.63 and later) or `Task` (earlier), or `spawn_agent` with an optional `[A-Za-z0-9_]` prefix
-  (Codex CLI). Codex was observed installing this plugin on one machine (codex-cli 0.173.0, `codex plugin list`,
+  `Agent` (Claude Code 2.1.63 and later) or `Task` (earlier), or `spawn_agent` with an optional `[A-Za-z0-9_-]`
+  prefix (Codex CLI), and never a name starting `mcp__`: both hosts name MCP tools `mcp__<server>__<tool>` ([hooks
+  docs](https://code.claude.com/docs/en/hooks#match-mcp-tools)), so `mcp__jobs__spawn_agent` is a server's tool,
+  not a spawn. Codex was observed installing this plugin on one machine (codex-cli 0.173.0, `codex plugin list`,
   2026-12-06). Per openai/codex source at rust-v0.173.0, a `spawn_agent` call in the default or `multi_agent_v1`
   namespace reaches a hook as `spawn_agent` with the matcher alias `Agent` (core/src/tools/registry.rs:1273-1281,
-  core/src/tools/hook_names.rs:41-52); in any other namespace the hook name is namespace + name, unseparated and with
-  no alias (core/src/tools/mod.rs:53-67); and the namespace is configurable, `collaboration` by default for
-  multi-agent v2 (tools/src/indirect_namespace_prefixes.rs:65-81). So the rule is any `<namespace>spawn_agent`, not
-  a list of known namespaces. Not exercised against a live Codex here. `budget.py` counts only what the helper
-  accepts and ignores every other tool, `TaskCreate` and `TaskOutput` included, without touching the counter.
-- **The matcher is `^(Task|Agent|[A-Za-z0-9_]*spawn_agent)$`.** A list of plain names cannot cover a configurable
+  core/src/tools/hook_names.rs:41-52); in any other namespace the hook name is namespace + name, unseparated and
+  with no alias (core/src/tools/mod.rs:53-67); the namespace is configurable, `collaboration` by default for
+  multi-agent v2 (tools/src/indirect_namespace_prefixes.rs:65-81), and may contain `-`
+  (core/src/config/mod.rs:3216-3257). So the rule is any `<namespace>spawn_agent`, not a list of known namespaces.
+  Not exercised against a live Codex here. `budget.py` counts only what the helper accepts and ignores every other
+  tool, `TaskCreate` and `TaskOutput` included, without touching the counter.
+- **The matcher is `^(Task|Agent|[A-Za-z0-9_-]*spawn_agent)$`.** A list of plain names cannot cover a configurable
   namespace, so it is a regex: anchored, with no look-around, valid and read alike in JavaScript and Rust. Both
-  hosts evaluate a matcher that is not plain names as a regex (Claude Code's hooks docs: a matcher is exact names or
-  a regex; Codex per hooks/src/engine/matcher.rs:12-22). Whatever a host's matcher lets through, `budget.py`'s own
-  check keeps the count exact; a test holds the matcher to every counted name and none of the ignored ones, and
-  forbids look-around.
+  hosts evaluate a matcher that is not plain names as a regex (Claude Code's hooks docs: a matcher is exact names
+  or a regex; Codex per hooks/src/engine/matcher.rs:12-22). It can let an MCP tool such as `mcp__jobs__spawn_agent`
+  through, since excluding it would need look-around; `budget.py`'s own check is what decides, so the count stays
+  exact whatever a host's matcher lets through. A test holds the matcher to every counted name and none of the
+  ignored non-MCP ones, and forbids look-around. Confirmed live on Claude Code on 2026-12-06: with
+  `AGENTIC_FORGE_SUBAGENT_HARD=0` a spawn named `Agent` was blocked with "subagent budget exceeded (1 > hard cap
+  0)", where the previous release let it through.
 - **Left alone.** Skill and pattern prose that says a skill delegates "via the `Task` tool" names the tool
   generically, and Claude Code's documentation keeps `Task` as an alias. Whether `Task` in a skill's `allowed-tools`
   still grants `Agent` is not checked here; it is a separate question from the budget.
