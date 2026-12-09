@@ -1423,6 +1423,110 @@ def test_a_role_notice_is_said_once_per_session_per_text(tmp_path: Path, monkeyp
     assert "ghost" in third["systemMessage"]
 
 
+# --- each role notice once per session (ADR 0118, amendment of 2026-12-09) -----------------------
+
+_A = "agentic-forge: notice A"
+_B = "agentic-forge: notice B"
+
+
+def _say(repo: Path, sid: str | None, *notices: str, agent_type: object = None) -> str:
+    loaded = roles.Loaded(notices=tuple(notices))
+    return session_start.role_notice(str(repo), sid, agent_type=agent_type, loaded=loaded)
+
+
+def test_two_role_notices_are_each_said_once(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    assert _say(repo, "s", _A, _B) == f"{_A}\n{_B}"
+    assert _say(repo, "s", _A, _B) == ""
+
+
+def test_when_the_notices_grow_only_the_new_one_is_said(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    assert _say(repo, "s", _A) == _A
+    assert _say(repo, "s", _A, _B) == _B
+    assert _say(repo, "s", _B, _A) == ""
+
+
+def test_when_the_notices_shrink_and_grow_back_nothing_is_repeated(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    assert _say(repo, "s", _A, _B) == f"{_A}\n{_B}"
+    assert _say(repo, "s", _A) == ""
+    assert _say(repo, "s") == ""
+    assert _say(repo, "s", _A, _B) == ""
+
+
+def test_new_role_notices_keep_their_order(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    c = "agentic-forge: notice C"
+    assert _say(repo, "s", _B) == _B
+    assert _say(repo, "s", c, _B, _A) == f"{c}\n{_A}"
+
+
+def test_a_role_notice_whose_text_changes_is_said_again(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    assert _say(repo, "s", _A, _B) == f"{_A}\n{_B}"
+    assert _say(repo, "s", _A, _B + " (changed)") == _B + " (changed)"
+
+
+def test_a_new_session_hears_every_role_notice_again(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    assert _say(repo, "s", _A, _B) == f"{_A}\n{_B}"
+    assert _say(repo, "t", _A, _B) == f"{_A}\n{_B}"
+    assert _say(repo, "s", _A, _B) == f"{_A}\n{_B}"  # the entry holds the latest session only
+
+
+def test_a_role_notice_twice_in_one_load_is_said_twice_the_first_time(tmp_path: Path) -> None:
+    # Two bad also_read entries give the same text twice: the first start says both, as before.
+    repo = _repo(tmp_path)
+    assert _say(repo, "s", _A, _B, _A) == f"{_A}\n{_B}\n{_A}"
+    assert _say(repo, "s", _A, _B, _A) == ""
+
+
+def test_role_notices_are_not_said_to_an_agent_session_or_without_a_session(
+    tmp_path: Path,
+) -> None:
+    from agentic_forge import diagnostics
+
+    repo = _repo(tmp_path)
+    assert _say(repo, "s", _A, agent_type="reviewer") == ""
+    assert _say(repo, None, _A) == ""
+    assert _say(repo, "", _A) == ""
+    assert not diagnostics.state_file(repo, diagnostics.NOTICES_FILE).exists()
+    assert _say(repo, "s", _A) == _A  # nothing was spent by those
+
+
+def test_one_role_notice_per_digest_in_the_bounded_entry(tmp_path: Path) -> None:
+    from agentic_forge import diagnostics
+
+    repo = _repo(tmp_path)
+    _say(repo, "s", _A, _B)
+    seen = json.loads(diagnostics.state_file(repo, diagnostics.NOTICES_FILE).read_text())
+    assert seen["roles:notice"]["session"] == "s" and len(seen["roles:notice"]["items"]) == 2
+
+
+def test_a_bad_applies_to_entry_is_not_said_again_when_cards_exist_joins_it(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """The field case: outside the listed directory only the bad entry is said; on moving into it
+    within the same session, "cards exist" is added and is the only thing said."""
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    repo = _checkout(tmp_path / "code")
+    fleet = repo / "fleet"
+    fleet.mkdir()
+    cards = _own_cards(tmp_path, monkeypatch, ["relative/dir", str(fleet)])
+    assert roles.load(repo).notices == (_problem(),)
+    assert roles.load(fleet).notices == (_problem(), _cards_exist(cards))
+    first = _main(repo, monkeypatch, capsys, sid="m")
+    assert first["systemMessage"] == _problem()
+    moved = _main(fleet, monkeypatch, capsys, sid="m")
+    assert moved["systemMessage"] == _cards_exist(cards)
+    assert _problem() not in _context(moved)
+    assert "systemMessage" not in _main(fleet, monkeypatch, capsys, sid="m", source="compact")
+    assert "systemMessage" not in _main(repo, monkeypatch, capsys, sid="m")
+    again = _main(fleet, monkeypatch, capsys, sid="n")
+    assert again["systemMessage"] == f"{_problem()}\n{_cards_exist(cards)}"
+
+
 def test_the_role_is_read_once_per_session_start(tmp_path: Path, monkeypatch, capsys, role) -> None:
     repo = _repo(tmp_path)
     _card(repo, "Body.\n")

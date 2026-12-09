@@ -326,7 +326,9 @@ cannot be read is ignored with a notice, and the body is still injected. Without
 It reports anything else as unread rather than guess what PyYAML would make of it: `yes`, `On`, `0123`,
 `1.5`, a date, `.inf`, an escape, `key:value`, a trailing `:`, `=`, a bare `-`, a nested or continued
 item. Every problem gives a notice once per session (a missing card: `role <name>: no card at <path>`),
-and none of them stops the session.
+and none of them stops the session. Each notice is counted on its own: when a new one comes up later in
+the session (you move into a `roles.applies_to` directory, or break another field), only the new one is
+said, not the ones already given. A notice whose text changes is a new one.
 
 ### What the test gate runs on
 

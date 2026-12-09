@@ -274,3 +274,8 @@ unchanged. Every other finding, and the JSON `af.py pr-review` prints for it, is
 
 **Not changed.** The `review.md` handoff schema (`handoff.py`) still requires `location` on a finding; this amendment
 covers the `--findings-json` input of `af.py pr-review` only.
+
+**Closed (2026-12-09).** The handoff schema now matches: a `review` finding requires only `severity`, and leaves
+`location` out when it has none, so a `review.md` carrying such a finding passes `af.py handoff-load --type review`. An
+empty or `null` `location` is valid and reads the same, as here and as `external_review` writes it; any other
+non-string (a number, a list, a mapping) is refused. The schema and `pr-review` now agree on all three spellings.

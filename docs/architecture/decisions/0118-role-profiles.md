@@ -482,3 +482,31 @@ including the many where the user never runs a role.
   So the shipped example leaves the key out (a team copying it into a committed repo file would lose the
   whole file for teammates on those releases), and docs/configuration.md says to add it to the user-level
   file only.
+
+## Amendment (2026-12-09): role notices deduplicated one by one
+
+**The gap.** `session_start.role_notice` joined all of a session's role notices into one text and checked
+a hash of that text against the `roles:notice` entry. So when the set changed within a session, every
+notice in it was said again, not only the new one. The field case is the previous amendment's: a bad
+`roles.applies_to` entry is said alone in a directory outside the list; when the session moves into a
+listed directory, "cards exist" joins it, the joined text is new, and the bad-entry notice comes a
+second time. That broke "the session is told once", which this ADR and docs/configuration.md promise.
+
+**Decision.** Each notice is checked on its own. `role_notice` hashes each text (SHA-256, the first 16
+hex digits, as before) and asks `diagnostics.once_per_session_item` for each, under the same
+`roles:notice` marker. It returns the notices not yet said in this session, in their original order,
+joined by newlines as before, or `""` when there are none, which `bounded_notices` skips, so no empty
+separator reaches `systemMessage`. In the field case the second start says only "cards exist"; a set
+that shrinks and grows back says nothing again. Unchanged: a notice whose text changes (a card fixed and
+broken differently) is a new notice and is said; a new session says them all; a session started as an
+agent, or a payload without a session id, gets none. A text that occurs twice in one load (two bad
+`also_read` entries give the same line) is said twice the first time, as the joined text had it, and
+not after.
+
+**Storage.** The same one `{session, items}` entry, now holding a digest per notice rather than per set,
+still at most 32 and reset when the session changes (review round 2, G). One load gives at most about 20
+notices (one per card field, ten for `also_read`), so the cap does not push out a notice of the same
+start; across a long session an old digest may fall out, and that notice would be said once more only if
+it came back after 32 newer ones. A digest stored by the previous release is of a joined text, so a
+session that spans the upgrade may hear its current notices once more. Each new notice is one write of
+`notices.json`, a handful per start at most.

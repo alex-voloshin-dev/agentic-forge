@@ -522,7 +522,7 @@ def check_security_review(
     if art is not None and sink_markers:
         findings = art.header.get("findings") or []
         locs = " ".join(
-            str(f.get("location", "")) + " " + str(f.get("issue", ""))
+            str(f.get("location") or "") + " " + str(f.get("issue") or "")
             for f in findings
             if isinstance(f, dict)
         )

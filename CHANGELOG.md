@@ -7,6 +7,26 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `review.md` finding may leave `location` out** (ADR 0110, closing the limit its 2026-11-28 amendment left for
+  field item 12). Since 2026.11.22 `af.py pr-review` posts a finding with no location, one about the change as a whole
+  (the PR description, the design), in the review body under `_no location_`; but the `review` handoff schema still
+  required `location`, so a `review.md` carrying such a finding failed `af.py handoff-load --type review`. The schema
+  now requires only `severity`. A finding with no location leaves the key out; an empty string is valid too and means
+  the same (it is what `external_review` writes for a finding that had none), and so does `null` (a YAML `location:`
+  with nothing after it), as `af.py pr-review` reads all three. A number, a list or a mapping is refused with
+  `findings/<n>/location: ...`. The handoff pattern, the
+  `reviewer` and `security-engineer` return contracts ("`location`, when the finding has one (file:line); omit it for
+  a finding about the change as a whole") and ADR 0110 say so.
+- **Each role notice is said once per session on its own** (ADR 0118, amendment of 2026-12-09). The SessionStart hook
+  joined a session's role notices and remembered a hash of the joined text, so when one more notice came up later in
+  the session, all of them were said again: a bad `roles.applies_to` entry, said alone outside the listed
+  directories, came back when the session moved into one and "cards exist" joined it. `role_notice` now hashes each
+  notice and checks it against the same bounded `roles:notice` entry (at most 32 digests, reset with the session), and
+  says only the ones not yet said, in their order. A notice whose text changes is still said again, a new session
+  still hears them all, and an agent session still gets none.
+
 ## [2026.12.3] - 2026-12-09
 
 ### Added

@@ -23,9 +23,10 @@ Given a diff or files (use `git diff` for changes; read the surrounding code for
 ## Return contract
 
 Return structured findings in the canonical shape (see the handoff pattern): each finding has
-`severity` (`blocker | major | minor | nit`), `location` (file + line), `issue`, `suggestion`
-(a concrete, secure fix — prefer parameterization / validation / least privilege over ad-hoc
-escaping), and `evidence` (the offending line). If nothing is wrong, say so explicitly — a
+`severity` (`blocker | major | minor | nit`), `issue`, `suggestion` (a concrete, secure fix —
+prefer parameterization / validation / least privilege over ad-hoc escaping), `evidence` (the
+offending line), and `location`, when the finding has one (file:line); omit it for a finding
+about the change as a whole. If nothing is wrong, say so explicitly — a
 clean, parameterized, validated change gets no finding. These compose into the multi-aspect
 review verdict (any `blocker`/`major` ⇒ `changes`).
 

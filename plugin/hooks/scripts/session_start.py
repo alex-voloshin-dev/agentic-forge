@@ -225,22 +225,32 @@ def role_notice(
     agent_type: object = None,
     loaded: roles.Loaded | None = None,
 ) -> str:
-    """What is wrong with this session's role, if anything — once per session for each distinct
-    text, then "". An invalid name, a card that is missing or not read, frontmatter that was
-    ignored, a role left unset while cards exist: the role block itself is injected at every start,
-    but these are said once (ADR 0118). The marker is keyed by a hash of the text, so a card fixed
-    and broken differently in one session is said again. Not to a session started as an agent."""
+    """What is wrong with this session's role, if anything: each notice once per session, then "".
+    An invalid name, a card that is missing or not read, frontmatter that was ignored, a role left
+    unset while cards exist: the role block itself is injected at every start, but these are said
+    once (ADR 0118). Each notice is checked on its own, by a hash of its text, so when the set
+    changes within a session only the new ones are said: a bad ``roles.applies_to`` entry said
+    alone is not said again when the session later moves under a listed directory and "cards
+    exist" joins it (ADR 0118, amendment of 2026-12-09). A notice whose text changes (a card fixed
+    and broken differently) is a new one and is said. The ones to say keep their order and are
+    joined by newlines; a text that occurs twice in one load is said twice, as before. Nothing
+    without a session id, nor to a session started as an agent."""
     if _is_agent(agent_type):
         return ""
     notices = (loaded if loaded is not None else roles.load(cwd)).notices
-    if not notices:
-        return ""
-    text = "\n".join(notices)
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-    # One entry under one key, reset when the session changes: it cannot grow (review round 2, G).
-    if diagnostics.once_per_session_item(cwd, _ROLE_MARKER, session_id, digest):
-        return text
-    return ""
+    said: list[str] = []
+    fresh: set[str] = set()
+    for text in notices:
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+        # One entry under one key, reset when the session changes, at most 32 digests: it cannot
+        # grow (review round 2, G). One load gives at most about 20 notices (one per card field,
+        # ten for also_read), so none of them is pushed out by the others of the same start.
+        if digest in fresh or diagnostics.once_per_session_item(
+            cwd, _ROLE_MARKER, session_id, digest
+        ):
+            fresh.add(digest)
+            said.append(text)
+    return "\n".join(said)
 
 
 def main() -> int:

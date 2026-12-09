@@ -166,7 +166,11 @@ before `review_decision` existed — so those still hand off as they did.
 
 Each `findings[]` element (the canonical review-finding shape) has: `severity`, `location`,
 `issue` (what's wrong — some review docs label this the `description`), and `suggestion` (the
-suggested fix). Verify-based reviews (deep-review, adversarial, multi-aspect) additionally
+suggested fix). Only `severity` is required by the `review` schema. `location` is `file:line` (or
+an artifact section) when the finding has one; a finding about the change as a whole (the PR
+description, the design) leaves the key out, the way `af.py pr-review` takes it. An empty string
+or `null` reads the same; any other non-string (a number, a list) is refused.
+Verify-based reviews (deep-review, adversarial, multi-aspect) additionally
 carry `evidence` (proof the finding is real). Those alternate spellings are synonyms; this is
 the one set of fields they all map to.
 
