@@ -8,7 +8,8 @@ validated against `schemas/config.schema.json`. The exception is `external_revie
 `isolated`, `model` and `effort` are the operator's and honoured from the user-level file only, and
 a repo cannot turn on a user-level `enabled: false` (ADR 0100). `state.in_repo` and
 `knowledge.allow_external_vault` are the operator's in the same way (ADR 0102), and so is all of
-`pr_watcher`, of which a repo file can only switch things off (ADR 0103).
+`pr_watcher`, of which a repo file can only switch things off (ADR 0103), and `roles.applies_to`
+(ADR 0118). `roles.dir` goes the other way round: the user-level value wins over the repo's.
 
 `resolve()` **never raises**: a missing file adds nothing; a malformed / schema-invalid / oversized
 file adds nothing but a one-line warning — printed to stderr and carried on ``Settings.warnings``,
@@ -156,7 +157,8 @@ DEFAULTS: dict[str, Any] = {
     "routing_note": {"enabled": True},
     # Where the role cards live (ADR 0118): relative to the main checkout's root, and inside it. A
     # user-level value wins over the repo's and may be absolute; see Settings.roles_dir_user.
-    "roles": {"dir": ".agentic-forge/roles"},
+    # `applies_to` is honoured from the user-level file only; see Settings.roles_applies_to.
+    "roles": {"dir": ".agentic-forge/roles", "applies_to": []},
     "review": {"passes": 3},  # the bounded review-loop budget N (review-loop.md)
     "external_reviewer": {
         "enabled": True,  # on by default (ADR 0057)
@@ -246,6 +248,13 @@ class Settings:
     # pattern would drop the whole file.
     roles_dir: str = ".agentic-forge/roles"
     roles_dir_user: str | None = None
+    # `roles.applies_to` (ADR 0118, amendment of 2026-12-07): the directories where a session with
+    # no role is told that cards exist, when the cards are the user's own. From the user-level file
+    # only; a repo file's is ignored with a warning. The entries as written, of any type, or () when
+    # the key is absent; a value that is not a list is one entry (a string, as a likely slip, or an
+    # explicit null, which the roles module reports). Their shape is checked by the roles module, as
+    # for `roles.dir`: a schema pattern would drop the whole file.
+    roles_applies_to: tuple[Any, ...] = ()
 
     def merges_in(self, slug: str) -> bool:
         """True if the watcher may merge in ``owner/name``, the gate permitting. GitHub slugs are
@@ -670,6 +679,7 @@ def _settings_from(
     *,
     disabled_by_repo: bool = False,
     roles_dirs: tuple[str | None, str | None] = (None, None),
+    roles_applies_to: tuple[Any, ...] = (),
 ) -> Settings:
     """Build :class:`Settings` from a merged config mapping, coercing every value so a stray type in
     an unvalidated file can't raise (resolve wraps this and falls back to pure defaults if it
@@ -734,6 +744,7 @@ def _settings_from(
         knowledge_allow_external_vault=_user_allows_external_vault(data),
         roles_dir=roles_dirs[0] or str(DEFAULTS["roles"]["dir"]),
         roles_dir_user=roles_dirs[1],
+        roles_applies_to=roles_applies_to,
     )
 
 
@@ -743,6 +754,39 @@ def _roles_dir(file_data: dict[str, Any]) -> str | None:
     section = file_data.get("roles")
     value = section.get("dir") if isinstance(section, dict) else None
     return value if isinstance(value, str) and value else None
+
+
+def _roles_applies_to(file_data: dict[str, Any]) -> tuple[Any, ...]:
+    """One config file's ``roles.applies_to`` entries as written, ``()`` when the key is absent. A
+    value that is not a list is one entry: a string, which the schema allows so that a likely slip
+    does not drop the whole file, is read as a one-entry list; anything else, an explicit null from
+    an unvalidated file included, is an entry the roles module reports, never read as unset. See
+    :attr:`Settings.roles_applies_to`."""
+    section = file_data.get("roles")
+    if not isinstance(section, dict) or "applies_to" not in section:
+        return ()
+    value = section["applies_to"]
+    return tuple(value) if isinstance(value, list) else (value,)
+
+
+def _drop_repo_roles_applies_to(
+    repo_data: dict[str, Any], user_data: dict[str, Any]
+) -> tuple[str, ...]:
+    """Remove ``roles.applies_to`` from a repo file before the merge, and report it. It narrows
+    where the operator's own cards are announced, so it is the operator's, read from the user-level
+    file only; a repo's other ``roles`` keys stay. An empty list (or, in a file loaded without
+    jsonschema, a null) asks for nothing, and one equal to the user-level value changes nothing:
+    neither gets a warning."""
+    section = repo_data.get("roles")
+    if not isinstance(section, dict) or "applies_to" not in section:
+        return ()
+    value = section.pop("applies_to")
+    if value is None or value == []:
+        return ()
+    if _roles_applies_to({"roles": {"applies_to": value}}) == _roles_applies_to(user_data):
+        return ()
+    why = "in a repo config is ignored — only the user-level config can set it"
+    return (_ignored_value("roles.applies_to", why),)
 
 
 def _load_user_config(home: Path | str | None) -> tuple[dict[str, Any], str]:
@@ -775,10 +819,10 @@ def resolve(
     env, with two ``external_reviewer`` exceptions (ADR 0100): a repo file cannot set ``command``,
     ``isolated``, ``model`` or ``effort``, and cannot turn on a user-level ``enabled: false``. It
     cannot set ``state.in_repo`` or ``knowledge.allow_external_vault`` either (ADR 0102), or any of
-    ``pr_watcher`` but switching something off (ADR 0103). ``home`` overrides the user-config base
-    dir (defaults to :func:`Path.home`; mostly for tests/embedding). ``repo_file=False`` does not
-    open the repo's file at all, for a caller whose working tree may be a pull request's, or who
-    wants only what that file cannot change."""
+    ``pr_watcher`` but switching something off (ADR 0103), or ``roles.applies_to`` (ADR 0118).
+    ``home`` overrides the user-config base dir (defaults to :func:`Path.home`; mostly for
+    tests/embedding). ``repo_file=False`` does not open the repo's file at all, for a caller whose
+    working tree may be a pull request's, or who wants only what that file cannot change."""
     src = os.environ if env is None else env
     user_data: dict[str, Any] = {}
     repo_data: dict[str, Any] = {}
@@ -805,6 +849,7 @@ def resolve(
                 _user_allows_external_vault(user_data),
             ),
             *_drop_repo_watcher_settings(repo_data, user_data),
+            *_drop_repo_roles_applies_to(repo_data, user_data),
         )
         data = copy.deepcopy(DEFAULTS)
         _deep_merge(data, user_data)
@@ -839,6 +884,7 @@ def resolve(
             warnings,
             disabled_by_repo=_repo_alone_opted_out(user_data, repo_data),
             roles_dirs=(_roles_dir(repo_data), _roles_dir(user_data)),
+            roles_applies_to=_roles_applies_to(user_data),
         )
     except Exception as exc:
         # An unvalidated (no-jsonschema) malformed file slipped through; never raise — fall back to
@@ -867,4 +913,5 @@ def resolve(
             (*warnings, dropped),
             disabled_by_repo=_repo_alone_opted_out(user_data, repo_data),
             roles_dirs=(None, _roles_dir(user_data)),
+            roles_applies_to=_roles_applies_to(user_data),
         )

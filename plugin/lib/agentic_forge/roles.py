@@ -15,8 +15,9 @@ and that already-safe string: absolute, and character for character what was val
 
 **Trust is decided by the configured directory.** A card is the **user's own** if and only if it
 came from a user-level absolute ``roles.dir`` whose real path is outside the current main checkout.
-Every other card is a **repository card**: its file pointers must lie under
-``<main root>/.agentic-forge/`` with no other hidden component, and only files under
+Only with that directory does a user-level ``roles.applies_to`` narrow where the no-role notice is
+given (:func:`_applies`). Every other card is a **repository card**: its file pointers must lie
+under ``<main root>/.agentic-forge/`` with no other hidden component, and only files under
 ``.agentic-forge/roles/`` or ``.agentic-forge/ledgers/`` are ever inlined. Its ``compact_keep`` is
 only pointed at. A user's own card may point anywhere but into :func:`_sensitive` directories, and
 the plugin inlines for it only files under that user-level roles directory.
@@ -95,8 +96,15 @@ _SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
 _SAFE = re.compile(r"[A-Za-z0-9._/@+-]{1,200}")
 # A skill name as it may be echoed back in a notice; anything else is only counted.
 _SHOWABLE = re.compile(r"[A-Za-z0-9:_.-]{1,64}")
-# A hub pointer, `board:<topic>/<key>`, in the same characters as a path: never read.
+# A hub pointer, never read, in one of two forms. `board:<topic>/<key>` is in the same characters as
+# a path. `board:<topic>#<key>` also lets the topic hold ':' and '/', as a kommutator project topic
+# does (`project:github.com/org/repo`): '/' may occur in a topic and a key alike, so only a
+# separator that is in neither part splits them, and '#' is that. Its lengths are the hub's, 1 to
+# 120 each, as observed in kommutator 0.19.2's client (ADR 0118, amendment of 2026-12-07). Both
+# are ASCII classes: no space, backtick or control character.
 _BOARD = re.compile(r"board:[A-Za-z0-9._@+-]{1,90}/[A-Za-z0-9._/@+-]{1,100}")
+_BOARD_TOPIC = re.compile(r"board:[A-Za-z0-9._@+:/-]{1,120}#[A-Za-z0-9._/@+-]{1,120}")
+_NOT_BOARD = "is not a board:<topic>/<key> or board:<topic>#<key> pointer"
 # The frontmatter block, as frontmatter.parse takes it: to drop a block that did not parse.
 _BLOCK = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*\r?\n?(.*)\Z", re.DOTALL)
 
@@ -260,10 +268,11 @@ def load(
 ) -> Loaded:
     """The role this session holds, read from its card, and what is worth telling about it.
 
-    No role set (unset or empty): no card is read, and the only possible notice is that cards exist
-    in the roles directory. ``source`` is the SessionStart source; the ledger's head is read only on
-    ``compact``. Every notice is at most :data:`MAX_NOTICE_UNITS` long. Never raises: an error not
-    foreseen below becomes a notice naming its type."""
+    No role set (unset or empty): no card is read, and the only possible notices are that cards
+    exist in the roles directory and that ``roles.applies_to`` has an entry that is not a path.
+    ``source`` is the SessionStart source; the ledger's head is read only on ``compact``. Every
+    notice is at most :data:`MAX_NOTICE_UNITS` long. Never raises: an error not foreseen below
+    becomes a notice naming its type."""
     source_env = os.environ if env is None else env
     name = source_env.get(ROLE_ENV, "")
     try:
@@ -328,12 +337,14 @@ def _joined(root: Path, relative: str) -> str | None:
 @dataclass(frozen=True)
 class _Place:
     """Where a card's paths are measured: the main checkout's ``root`` and its real path, whether
-    the card is the user's own, and, if so, the real path of the user's roles directory."""
+    the card is the user's own, and, if so, the real path of the user's roles directory and the
+    user-level ``roles.applies_to`` entries as written (see :func:`_applies`)."""
 
     root: Path
     boundary: str
     users: bool
     user_dir: str = ""
+    applies_to: tuple[Any, ...] = ()
 
 
 def _link_below(boundary: str, path: str) -> str | None:
@@ -382,7 +393,10 @@ def _directory(cwd: Path | str) -> tuple[str, _Place] | str:
             return _BAD_DIR
         real = os.path.realpath(directory)
         if not _inside(directory, boundary) and not _inside(real, boundary):
-            return directory, _Place(root, boundary, users=True, user_dir=real)
+            place = _Place(
+                root, boundary, users=True, user_dir=real, applies_to=resolved.roles_applies_to
+            )
+            return directory, place
     else:
         relative = _relative(user if user is not None else resolved.roles_dir)
         directory = _joined(root, relative) if relative is not None else None
@@ -396,14 +410,66 @@ def _directory(cwd: Path | str) -> tuple[str, _Place] | str:
     return directory, _Place(root, boundary, users=False)
 
 
+def _applies_entry(value: Any) -> tuple[str, str] | None:
+    """One ``roles.applies_to`` entry as ``(written, real)``: ``written`` is the safe ``/...`` or
+    ``~/...`` path :func:`_absolute` gives, after one trailing ``/`` is dropped (an entry is only
+    compared, never shown), and ``real`` its real path, which must be an existing directory. None
+    otherwise, a typo such as a misspelt directory included."""
+    if isinstance(value, str) and value.endswith("/"):
+        value = value[:-1]
+    written = _absolute(value)
+    if written is None:
+        return None
+    real = os.path.realpath(written)
+    return (written, real) if os.path.isdir(real) else None
+
+
+def _applies(cwd: Path | str, entries: tuple[Any, ...]) -> tuple[bool, str | None]:
+    """Whether the no-role notice applies in ``cwd`` under the user-level ``roles.applies_to``
+    ``entries``, and a notice when some of them are bad (:func:`_applies_entry`).
+
+    It applies when ``cwd``, as written or as resolved, lies in an entry, as written or as resolved,
+    all compared case-folded, as :func:`_sensitive` compares. Each extra form can only add places
+    where the notice is given, never remove one, so a link (one a repository commits inside a
+    listed directory, say) cannot hide it, and neither can a case-insensitive file system. Bad
+    entries are counted, not echoed: a typo must not silently narrow the notice. With no good
+    entry, it applies everywhere, as unset, since it exists to catch a window launched without its
+    role."""
+    found = [_applies_entry(entry) for entry in entries]
+    places = {path.casefold() for pair in found if pair is not None for path in pair}
+    bad = sum(pair is None for pair in found)
+    problem = None
+    if bad:
+        noun = "entry that is" if bad == 1 else "entries that are"
+        problem = (
+            f"agentic-forge: roles.applies_to in your user-level config has {bad} {noun} not a "
+            "safe /... or ~/... path to an existing directory (letters, digits and ._/@+- only, no "
+            "'.' or '..' segment); ignored"
+            + ("." if places else ", so the no-role notice is given in every directory.")
+        )
+    if not places:
+        return True, problem
+    here = {os.path.abspath(str(cwd)).casefold(), os.path.realpath(str(cwd)).casefold()}
+    return any(_inside(path, place) for path in here for place in places), problem
+
+
 def _unset(cwd: Path | str) -> Loaded:
     """No role set. Says so once if the roles directory holds cards (``*.md`` regular files there,
     and nothing else), since a window launched without its variable otherwise runs without its role
-    (field review, item 4)."""
+    (field review, item 4). With the user's own roles directory and a non-empty user-level
+    ``roles.applies_to``, only in a directory it lists (:func:`_applies`; ADR 0118, amendment of
+    2026-12-07)."""
     found = _directory(cwd)
     if isinstance(found, str):
         return Loaded()
-    directory = found[0]
+    directory, place = found
+    notices: list[str] = []
+    if place.users and place.applies_to:
+        applies, problem = _applies(cwd, place.applies_to)
+        if problem is not None:
+            notices.append(problem)
+        if not applies:
+            return Loaded(notices=tuple(notices))
     try:
         with os.scandir(directory) as listing:
             has_cards = any(
@@ -411,12 +477,12 @@ def _unset(cwd: Path | str) -> Loaded:
                 for entry in listing
             )
     except OSError:
-        return Loaded()
-    if not has_cards:
-        return Loaded()
-    return Loaded(
-        notices=(f"agentic-forge: no role set ({ROLE_ENV} is empty) — cards exist in {directory}",)
-    )
+        has_cards = False
+    if has_cards:
+        notices.append(
+            f"agentic-forge: no role set ({ROLE_ENV} is empty) — cards exist in {directory}"
+        )
+    return Loaded(notices=tuple(notices))
 
 
 def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
@@ -812,9 +878,9 @@ class _Fields:
         allows one. A repository card's must lie under ``.agentic-forge/``; the user's own card's
         may be absolute, never into :func:`_sensitive` directories."""
         if board and isinstance(value, str) and value.startswith("board:"):
-            if _BOARD.fullmatch(value):
+            if _BOARD.fullmatch(value) or _BOARD_TOPIC.fullmatch(value):
                 return Pointer(value)
-            self.ignore(key, "is not a board:<topic>/<key> pointer")
+            self.ignore(key, _NOT_BOARD)
             return None
         joined = self._joined(value)
         if joined is None:
@@ -862,9 +928,9 @@ class _Fields:
         return tuple(pointer for pointer in found if pointer is not None)
 
     def handoff(self) -> Pointer | None:
-        """Where the latest handoff is: a ``board:<topic>/<key>`` key or a file pointer, checked
-        like every other pointer. Free text is refused: it would sit outside the fence (review
-        round 3)."""
+        """Where the latest handoff is: a ``board:<topic>/<key>`` or ``board:<topic>#<key>`` key,
+        or a file pointer checked like every other pointer. Free text is refused: it would sit
+        outside the fence (review round 3)."""
         value = self.front.get("handoff")
         return None if value is None else self.resolve("handoff", value, board=True)
 
