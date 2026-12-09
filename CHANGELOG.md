@@ -7,6 +7,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+## [2026.12.3] - 2026-12-09
+
 ### Added
 
 - **`docs/codex.md`: agentic-forge in Codex CLI, an unsupported host.** Claude Code stays the only supported host
