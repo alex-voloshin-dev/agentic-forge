@@ -60,9 +60,9 @@ contract, otherwise `minor`. Without a spec, judge against the stated criteria o
 Return a parseable result with two parts:
 
 - `verdict:` either `approve` or `changes`.
-- `findings:` a list; each finding has `severity` (`blocker` | `major` | `minor` | `nit`),
-  `location` (file path and line, or artifact section), a short `issue`, and a concrete
-  `suggestion`.
+- `findings:` a list; each finding has `severity` (`blocker` | `major` | `minor` | `nit`), a
+  short `issue`, a concrete `suggestion`, and `location`, when the finding has one (file:line, or
+  artifact section); omit it for a finding about the change as a whole.
 
 These map directly onto the `review.md` handoff header (see the handoff and review-loop
 patterns), so an orchestrating loop can branch on `verdict` and attach `findings`. Return
@@ -78,7 +78,8 @@ patterns), so an orchestrating loop can branch on `verdict` and attach `findings
   `-p`, `-t`, `-s` or `-e`. The git call runs hardened, with no external diff, textconv, pager or
   signature check. Tests, linters and other
   tools are run by the orchestrating skill; verify by reading and say what still needs running.
-- Be specific and actionable — every finding names a location and a fix.
+- Be specific and actionable — every finding names a fix, and a location unless it is about the
+  change as a whole.
 - Do not invent blockers to look thorough; a correct, low-risk change is approved with at
   most nits.
 - **Report only what you did and can verify.** Your report is a claim the caller will check

@@ -848,6 +848,30 @@ def test_handoff_load_refuses_what_is_wrong(
     assert says in _refused("handoff-load", "--path", name, "--type", artifact_type, cwd=tmp_path)
 
 
+_REVIEW_WITHOUT_LOCATION = (
+    "---\ntype: review\ntarget: diff\niteration: 1\nverdict: changes\nfindings:\n"
+    "  - severity: major\n    issue: the PR description omits the migration\n"
+    "    suggestion: describe it\n---\nBody\n"
+)
+
+
+def test_handoff_load_takes_a_review_finding_with_no_location(tmp_path: Path) -> None:
+    # A finding about the change as a whole, as `af.py pr-review` posts it (field item 12).
+    name = _write(tmp_path / "review.md", _REVIEW_WITHOUT_LOCATION)
+    result = _ok("handoff-load", "--path", name, "--type", "review", cwd=tmp_path)
+    assert result["type"] == "review"
+    assert "location" not in result["header"]["findings"][0]
+
+
+def test_handoff_load_refuses_a_review_finding_location_that_is_not_a_string(
+    tmp_path: Path,
+) -> None:
+    text = _REVIEW_WITHOUT_LOCATION.replace("    issue:", "    location: [a.py]\n    issue:")
+    name = _write(tmp_path / "review.md", text)
+    message = _refused("handoff-load", "--path", name, "--type", "review", cwd=tmp_path)
+    assert "findings/0/location" in message
+
+
 def test_handoff_load_reads_a_title_first_artifact(tmp_path: Path) -> None:
     # A documentation repository's CI wants `# Title` as the first line (ADR 0112).
     name = _write(tmp_path / "prd.md", "# Search\n\n" + _ARTIFACT)

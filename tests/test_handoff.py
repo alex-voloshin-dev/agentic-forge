@@ -258,6 +258,54 @@ def test_review_bad_finding_severity() -> None:
     assert any(e.startswith("findings/0/severity") for e in errors)
 
 
+@pytest.mark.parametrize(
+    "finding",
+    [
+        # About the change as a whole: no file, so no location (field item 12, ADR 0110).
+        {"severity": "major", "issue": "The PR description omits the migration"},
+        # What external_review writes for a finding that had none.
+        {"severity": "minor", "location": "", "issue": "No changelog entry"},
+        # A YAML `location:` with nothing after it, which pr-review also reads as no location.
+        {"severity": "minor", "location": None, "issue": "No changelog entry"},
+    ],
+)
+def test_review_finding_without_a_location_is_valid(finding: dict[str, object]) -> None:
+    header = {**VALID_HEADERS["review"], "findings": [finding]}
+    assert validate_header(header) == []
+
+
+@pytest.mark.parametrize("location", [12, ["a.py:1"], {"path": "a.py"}, True])
+def test_review_finding_location_that_is_there_must_be_a_string_or_null(location: object) -> None:
+    header = {
+        **VALID_HEADERS["review"],
+        "findings": [{"severity": "major", "location": location, "issue": "x"}],
+    }
+    errors = validate_header(header)
+    assert any(e.startswith("findings/0/location") for e in errors)
+
+
+def test_review_finding_still_needs_a_severity() -> None:
+    header = {
+        **VALID_HEADERS["review"],
+        "findings": [{"location": "a.py:3", "issue": "no severity"}],
+    }
+    assert validate_header(header) == ["findings/0: 'severity' is a required property"]
+
+
+def test_a_review_file_with_a_located_and_an_unlocated_finding_loads(tmp_path: Path) -> None:
+    path = tmp_path / "review.md"
+    path.write_text(
+        _artifact_text(
+            "type: review\ntarget: diff\niteration: 1\nverdict: changes\nfindings:\n"
+            "  - severity: major\n    location: app.py:12\n    issue: unchecked index\n"
+            "  - severity: minor\n    issue: the PR description omits the migration\n"
+        ),
+        encoding="utf-8",
+    )
+    art = load_artifact(path, expected_type="review")
+    assert [f.get("location") for f in art.header["findings"]] == ["app.py:12", None]
+
+
 def test_incident_bad_severity() -> None:
     errors = validate_header({**VALID_HEADERS["incident"], "severity": "sev9"})
     assert any(e.startswith("severity:") for e in errors)

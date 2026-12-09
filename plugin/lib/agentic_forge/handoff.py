@@ -128,16 +128,20 @@ _TASKS: dict[str, Any] = {
     },
 }
 
-# A review finding: a severity and a location, with an optional suggested fix.
+# A review finding: a severity, with an optional location and suggested fix. A finding about the
+# change as a whole (the PR description, the design) has no file: it leaves `location` out, as
+# `af.py pr-review` accepts since field item 12 (ADR 0110). An empty string (what `external_review`
+# writes for a finding that had none) and `null` (a YAML `location:` with nothing after it) mean the
+# same, as pr-review reads them; any other non-string is refused.
 _FINDINGS: dict[str, Any] = {
     "type": "array",
     "items": {
         "type": "object",
-        "required": ["severity", "location"],
+        "required": ["severity"],
         "additionalProperties": True,
         "properties": {
             "severity": {"enum": SEVERITIES},
-            "location": {"type": "string"},
+            "location": {"type": ["string", "null"]},
             "issue": {"type": "string"},
             "suggestion": {"type": "string"},
         },
