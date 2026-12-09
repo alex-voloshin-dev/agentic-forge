@@ -16,11 +16,14 @@ The two files deep-merge, so a repo overrides only the keys it sets and inherits
 keys are the exception, for security: `external_reviewer.command`, `isolated`, `model` and `effort` are
 **user-level only**, and a repo cannot turn on a user-level `external_reviewer.enabled: false`.
 `state.in_repo` and `knowledge.allow_external_vault` are **user-level only** as well (ADR 0102), and so is
-all of `pr_watcher`, except that a repo can switch off `enabled`, `auto_merge` and `auto_watch` (ADR 0103). All keys
-are optional. A ready, schema-valid example with **every** key ships at
+all of `pr_watcher`, except that a repo can switch off `enabled`, `auto_merge` and `auto_watch` (ADR 0103).
+`roles.applies_to` is **user-level only** too (ADR 0118). All keys
+are optional. A ready, schema-valid example with **every** key but `roles.applies_to` ships at
 [`plugin/config.example.json`](../plugin/config.example.json) — copy it to either location and trim. In a
-repo, those four reviewer keys, `state.in_repo`, `knowledge.allow_external_vault` and `pr_watcher` do nothing
-(but for switching off `enabled`, `auto_merge` or `auto_watch`), so trim them there.
+repo, those four reviewer keys, `state.in_repo`, `knowledge.allow_external_vault`, `roles.applies_to` and
+`pr_watcher` do nothing (but for switching off `enabled`, `auto_merge` or `auto_watch`), so trim them there.
+The example leaves `roles.applies_to` out on purpose: 2026.12.1 and 2026.12.2 drop a file that has it, even
+`[]`, so add it to your user-level file only (see [Where the no-role notice is given](#where-the-no-role-notice-is-given)).
 
 > These files are committed / home-local — **never** put secrets (API keys, tokens) in them. Use the
 > env vars for secrets and one-off overrides.
@@ -34,6 +37,7 @@ repo, those four reviewer keys, `state.in_repo`, `knowledge.allow_external_vault
 | `logs.archives` | int | `6` | How many gzipped archives of rotated-out records to keep in `<state root>/archive/` (`audit-<timestamp>.jsonl.gz`), oldest pruned first. `0` restores the pre-2026.9.1 behaviour of discarding them. A rotation announces the span it moved **in days**, and where (ADR 0081). |
 | `routing_note.enabled` | bool | `true` | The SessionStart note telling the session that agentic-forge skills are workflows to invoke (2026.9.3). Overridable with `AGENTIC_FORGE_ROUTING_NOTE` — the switch its own A/B uses (ADR 0092). See [The session-start routing note](#the-session-start-routing-note). |
 | `roles.dir` | string | `".agentic-forge/roles"` | Where the role cards live (ADR 0118). Read only in a session started with `AGENTIC_FORGE_ROLE=<name>`, which gets `<roles.dir>/<name>.md` injected at every start, and for the once-per-session notice that cards exist when no role is set. **In a repo file** it is relative to the main checkout's root and must resolve inside it. **In `~/.agentic-forge/config.json`** it may also be absolute (or `~/...`), and then it wins over the repo's. A bad value means no card is read, and the session is told once. See [Role sessions](#role-sessions). |
+| `roles.applies_to` | string[] \| string | `[]` | The directories (`/...` or `~/...`) in which a session started without `AGENTIC_FORGE_ROLE` is told that cards exist (ADR 0118, amendment of 2026-12-07); a single string is one directory. Only when the cards are your own, from a user-level absolute `roles.dir` outside the checkout; empty means every directory, as before. It changes nothing for a session that sets a role. **User-level only: set it in `~/.agentic-forge/config.json`.** In a repo file it is ignored, with a warning when it differs from yours. An entry that is not a safe absolute path to an existing directory is ignored, and the session is told once. **2026.12.1 and 2026.12.2 drop a user-level or repo file that has this key** when `jsonschema` is installed. See [Where the no-role notice is given](#where-the-no-role-notice-is-given). |
 | `pre_router.enabled` | bool | `false` | The deterministic pre-router hook (ADR 0089): on each prompt, name the clearly-matching skill in the prompt's context. Suggests only; never invokes. **Off by default** — measured at +0.095 activation over the session note (inside single-run noise) on a stand ADR 0090 then found empty, so the null result is uninterpretable; it stays off because the honest baseline left it nothing to fix (ADR 0091). Overridable with `AGENTIC_FORGE_PRE_ROUTER`. |
 | `logs.enabled` | bool | `true` | Write a redacted audit record per tool call (ADR 0019/0078). **On by default** — it is the only record of what the agent did, and the substrate of the diagnostics bundle. Turning it off stops the writing; it does not move the file (that is ADR 0072's state root). Overridable with `AGENTIC_FORGE_LOGS`. |
 | `diagnostics.enabled` | bool | `false` | Turn on the self-diagnostics log `~/.agentic-forge/state/<repo-slug>/diagnostics.jsonl` (ADR 0072) — guardrail denials, pipeline failures (ADR 0039). **This is "the logger."** Hook crashes are recorded regardless of this switch and announced once per session (ADR 0094); the file is rotated at session start under the `logs.*` bounds. |
@@ -119,6 +123,52 @@ characters (`[a-z0-9][a-z0-9-]{0,39}`). Anything else is ignored with a notice, 
 a path. If the variable is unset or empty while the roles directory holds `*.md` cards, the session is
 told once: `agentic-forge: no role set (AGENTIC_FORGE_ROLE is empty) — cards exist in <dir>`.
 
+#### Where the no-role notice is given
+
+With your own cards in a user-level `roles.dir`, that notice comes in every top-level session you start
+without the variable, in any directory, including the many where you never run a role. To give it only
+where your role windows live, list those directories in `~/.agentic-forge/config.json`:
+
+```json
+{"roles": {"dir": "~/fleet/roles", "applies_to": ["~/code/origin25", "/srv/work/f4ai"]}}
+```
+
+- **How it decides.** The notice is given when the session's working directory, as written or as
+  resolved, is a listed directory or inside one, as written (`~` expanded) or as resolved, compared
+  case-folded; each extra form can only add places where the notice is given, so neither a link (one a
+  repository commits inside a listed directory, say) nor a case-insensitive file system can hide it. A
+  linked worktree outside every listed directory is outside, so list the place your worktrees live too.
+  A single string, `"applies_to": "~/code/origin25"`, is read as a one-entry list, and one trailing `/`
+  on an entry is dropped.
+- **What it changes.** Only the no-role notice, and only for your own cards (a user-level absolute
+  `roles.dir` outside the checkout). A repository's cards are announced as before, and a session started
+  with `AGENTIC_FORGE_ROLE=<name>` loads its card exactly as before, wherever it starts.
+- **Unset or `[]`:** the notice is given in every directory, as before.
+- **A bad entry.** An entry must be a `/...` or `~/...` path written in letters, digits and `._/@+-`,
+  with no empty, `.` or `..` segment, the rule every roles path follows, and it must name an existing
+  directory, so a misspelt `~/code/orgin25` is a bad entry too. A value that is not a list or a string
+  counts as one bad entry (an explicit `null` included: it is not "unset"), and each entry that is not
+  a string as one. Bad entries are ignored, and each session without a role is told once:
+  `agentic-forge: roles.applies_to in your user-level config has 1 entry that is not a safe /... or
+  ~/... path to an existing directory (...); ignored.` The count is given, never the entry. If no entry
+  is left, the notice about cards is given everywhere, since it exists to catch a window launched
+  without its role. With `jsonschema` installed, a value that is neither a list of strings nor a string
+  fails the schema's type rule and drops your whole user-level file instead.
+- **User-level only.** A repository's `roles.applies_to` is ignored, with a warning when it differs
+  from yours: it narrows where your own cards are announced, so it is yours to set. An empty list
+  (or, without `jsonschema`, a null) gets no warning. (`roles.dir` is the other way round: a repository
+  may set it, and your user-level value wins.)
+- **Older releases.** A session running 2026.12.1 or 2026.12.2 drops a config file that has
+  `roles.applies_to`, user-level **or repo**, and even when it is `[]`, when `jsonschema` is installed
+  for the hook's `python3`: their schema's `roles` takes `dir` only and refuses any other key. The
+  warning reads `$.roles fails the schema's additionalProperties rule — the whole file is dropped until
+  it is fixed, except ...`. For a user-level file, the repo's config and the defaults then apply; for a
+  repo file, your user-level config does, and only a clearly stated `external_reviewer.enabled: false`
+  or `pr_watcher` switch-off survives. 2026.11.22 and earlier drop either file if it has `roles` at
+  all, the same way (`$ fails ...`). Without `jsonschema` those releases load the file unvalidated and
+  ignore the key. Update every installation that reads the file before you add the key, and keep it out
+  of committed repo files, which teammates on older releases read too.
+
 **The card is for the main session only.** A session whose SessionStart payload carries an `agent_type`
 (one started as an agent, `claude --agent <name>`) gets no role block and no role notices. A child
 `claude` that you start from a role window inherits the variable, and with it the role; `AGENTIC_FORGE_ROLE=`
@@ -175,7 +225,8 @@ does for plugin state).
    With `ledger_inline: <chars>` as well, the ledger's first characters (at most 12,000) are copied in,
    fenced the same way, after a compaction only, marked "a copy as of now; re-read the file before you
    write to it", from the places named above only.
-5. With `also_read`: `Also read: ...`, each path or board key, a missing file marked `(not found)`.
+5. With `also_read`: `Also read: ...`, each path or board key (either form, as written), a missing file
+   marked `(not found)`.
 6. With `handoff`: `` Handoff: `<board key or absolute path>`. `` (a missing file marked `(not found)`).
 7. The re-anchor line: "After a compaction, a restart or a change of work unit: re-read this card, your
    ledger and the latest handoff, compare them with a live artifact (the PR, the board key, the file)
@@ -240,10 +291,24 @@ that go with it (a ledger only the role writes, recovery after a restart, waking
 | `inject: always \| compact` | `always` (the default), or the whole card only after a compaction. |
 | `ledger: <path>` | A pointer, checked as above (a repository card's under `.agentic-forge/`, for example `.agentic-forge/ledgers/<name>.md`). Never read, unless `ledger_inline` asks. |
 | `ledger_inline: <chars>` | After a compaction only, copy the ledger's first characters in (at most 12,000), if they fit the budget: from `.agentic-forge/roles/` or `.agentic-forge/ledgers/` for a repository card, from your roles directory for your own. |
-| `also_read: [<path or board:topic/key>, ...]` | More pointers, such as a standing-limits file; each path is checked like `ledger`, a board key is written in the same characters. At most 10. |
-| `handoff: <board key or path>` | Where the latest handoff is: a `board:<topic>/<key>` key or a file pointer checked like `ledger`, never read. Free text is refused, since it would sit outside the fence. |
+| `also_read: [<path or board key>, ...]` | More pointers, such as a standing-limits file; each path is checked like `ledger`, and a board key is one of the two forms below. At most 10. |
+| `handoff: <board key or path>` | Where the latest handoff is: a board key or a file pointer checked like `ledger`, never read. Free text is refused, since it would sit outside the fence. |
 | `compact_keep: <path>` | What a compaction summary should keep, checked like `ledger`. A repository card's is only pointed at; your own card's text is inlined from under your roles directory, labelled, cut at 4,000 characters. |
 | `consent_scope: sitting` | The re-anchor line and the PreCompact instruction add "In this role an approval does not survive a restart or a compaction; ask again." Only `sitting` is accepted; anything else is ignored with a notice. |
+
+A **board key** names a key on a hub board and is shown as written, never read. It has two forms:
+
+- `board:<topic>/<key>`: the topic in letters, digits and `._@+-` (at most 90), then `/`, then the key
+  in letters, digits and `._/@+-` (at most 100).
+- `board:<topic>#<key>` (since the amendment of 2026-12-07): for a topic that holds `:` or `/`, such as a
+  kommutator project topic, `board:project:github.com/org/repo#handoff/reviewer`. The topic may also
+  hold `:` and `/`, the key is in the characters above, each is 1 to 120 characters (the hub's limits, as observed in kommutator 0.19.2's client; ADR 0118),
+  and there is exactly one `#`. Why a second form: a `/` may occur in a topic and in a key alike, so
+  `board:<topic>/<key>` cannot say where such a topic ends. `#` is in neither part, so it can.
+
+Anything else that starts with `board:` (a space, a backtick, a zero-width character, a second `#`, an
+empty part) is refused with a notice, `... is not a board:<topic>/<key> or board:<topic>#<key>
+pointer, so it is ignored.`
 
 Skill names may be written bare or as `agentic-forge:<name>`; one this plugin does not ship is dropped
 with a notice. A key the plugin does not know is ignored. **The card can only narrow.** The routing note

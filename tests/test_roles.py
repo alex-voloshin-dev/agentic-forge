@@ -524,7 +524,84 @@ def test_a_malformed_board_key_is_refused(tmp_path: Path, role, key: str) -> Non
     role("reviewer")
     loaded = roles.load(repo)
     assert loaded.role is not None and loaded.role.also_read == ()
-    assert any("is not a board:<topic>/<key> pointer" in n for n in loaded.notices)
+    assert any(
+        "is not a board:<topic>/<key> or board:<topic>#<key> pointer" in n for n in loaded.notices
+    )
+
+
+_PROJECT_KEY = "board:project:github.com/org/repo#handoff/reviewer"
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        _PROJECT_KEY,
+        "board:fleet#standing-limits",
+        "board:project:x#k",
+        "board:" + "t" * 120 + "#k",
+        "board:t#" + "k" * 120,
+        "board:" + "t:/" * 40 + "#" + "k/" * 60,
+    ],
+)
+@pytest.mark.parametrize("field", ["handoff", "also_read"])
+def test_a_project_topic_board_key_is_a_pointer(tmp_path: Path, role, key: str, field: str):
+    """Amendment 2026-12-07: `board:<topic>#<key>`, whose topic may hold ':' and '/' as a kommutator
+    project topic does, is taken as written and shown, never read."""
+    repo = _repo(tmp_path)
+    value = f"'{key}'" if field == "handoff" else f"['{key}']"
+    _card(repo, f"---\n{field}: {value}\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(repo)
+    assert loaded.notices == () and loaded.role is not None
+    pointer = loaded.role.handoff if field == "handoff" else loaded.role.also_read[0]
+    assert pointer is not None and pointer.shown == key and pointer.real is None
+    shown = f"Handoff: `{key}`." if field == "handoff" else f"Also read: `{key}`."
+    assert shown in session_start.build_context(str(repo))
+
+
+def test_an_unquoted_project_board_key_reads_under_either_reader(tmp_path: Path, role) -> None:
+    """Neither ':' inside a value nor a '#' after no blank starts anything in YAML, so the key needs
+    no quotes, and the strict reader agrees with PyYAML on both forms of the line."""
+    repo = _repo(tmp_path)
+    _card(repo, f"---\nhandoff: {_PROJECT_KEY}\nalso_read:\n  - {_PROJECT_KEY}\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(repo)
+    assert loaded.notices == () and loaded.role is not None
+    assert loaded.role.handoff is not None and loaded.role.handoff.shown == _PROJECT_KEY
+    assert [p.shown for p in loaded.role.also_read] == [_PROJECT_KEY]
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "board:project:github.com/org/repo",  # no '#', and ':' is not in the '/' form's topic
+        "board:a#b#c",
+        "board:#key",
+        "board:topic#",
+        "board:#",
+        "board:a b#c",
+        "board:a#b c",
+        "board:a#b\tc",
+        "board:a`b#c",
+        "board:a#b`c",
+        "board:a\u200b#c",
+        "board:a#\u200bc",
+        "board:a#b:c",  # ':' only in the topic
+        "board:" + "t" * 121 + "#k",
+        "board:t#" + "k" * 121,
+    ],
+)
+@pytest.mark.parametrize("field", ["handoff", "also_read"])
+def test_a_malformed_project_board_key_is_refused(tmp_path: Path, role, key: str, field: str):
+    repo = _repo(tmp_path)
+    value = f'"{key}"' if field == "handoff" else f'["{key}"]'
+    _card(repo, f"---\n{field}: {value}\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(repo)
+    assert loaded.role is not None and loaded.role.handoff is None and loaded.role.also_read == ()
+    notice = f"role reviewer: {field} is not a board:<topic>/<key> or board:<topic>#<key> pointer"
+    assert any(notice in n for n in loaded.notices), loaded.notices
+    assert key not in session_start.build_context(str(repo))
 
 
 @pytest.mark.parametrize(
@@ -915,6 +992,287 @@ def test_a_long_user_level_roles_dir_does_not_drop_the_users_config(tmp_path: Pa
     resolved = settings.resolve(tmp_path / "repo", env={}, home=home)
     assert resolved.warnings == ()
     assert resolved.diagnostics_enabled is True and resolved.roles_dir_user == long_dir
+
+
+# --- roles.applies_to: where the no-role notice is given (amendment 2026-12-07) ------------------
+
+
+def _checkout(path: Path) -> Path:
+    (path / ".git").mkdir(parents=True)
+    return path.resolve()
+
+
+def _own_cards(tmp_path: Path, monkeypatch, applies_to: object = None) -> Path:
+    """The user's own roles directory, holding a card, with ``applies_to`` in the user-level
+    config when it is not None."""
+    home = (tmp_path / "home").resolve()
+    monkeypatch.setenv("HOME", str(home))
+    cards = (tmp_path / "my-cards").resolve()
+    _card(tmp_path, "Mine.\n", where=str(cards))
+    section: dict[str, object] = {"dir": str(cards)}
+    if applies_to is not None:
+        section["applies_to"] = applies_to
+    _config(home, {"roles": section})
+    return cards
+
+
+def _cards_exist(cards: Path) -> str:
+    return f"agentic-forge: no role set (AGENTIC_FORGE_ROLE is empty) — cards exist in {cards}"
+
+
+_BAD_ENTRY = "agentic-forge: roles.applies_to in your user-level config has"
+
+
+def test_applies_to_gives_the_notice_only_inside_a_listed_directory(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    fleet = (tmp_path / "fleet").resolve()
+    cards = _own_cards(tmp_path, monkeypatch, [str(fleet)])
+    inside = _checkout(fleet / "origin25")
+    (inside / "src").mkdir()
+    outside = _checkout(tmp_path / "elsewhere")
+    assert settings.resolve(outside).roles_applies_to == (str(fleet),)
+    for here in (inside, inside / "src"):
+        assert roles.load(here).notices == (_cards_exist(cards),)
+    assert roles.load(outside) == roles.Loaded()
+    assert _main(inside, monkeypatch, capsys, sid="a1")["systemMessage"] == _cards_exist(cards)
+    assert "systemMessage" not in _main(outside, monkeypatch, capsys, sid="a2")
+
+
+def test_applies_to_compares_real_paths_and_takes_a_home_path(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    home = (tmp_path / "home").resolve()
+    fleet = _checkout(home / "code" / "fleet")
+    cards = _own_cards(tmp_path, monkeypatch, ["~/code"])
+    link = tmp_path / "shortcut"
+    link.symlink_to(fleet)
+    assert roles.load(fleet).notices == (_cards_exist(cards),)
+    assert roles.load(link).notices == (_cards_exist(cards),)
+    sibling = _checkout(home / "code-other")  # a prefix of the path, not a directory inside it
+    assert roles.load(sibling) == roles.Loaded()
+
+
+@pytest.mark.parametrize("applies_to", [None, []])
+def test_applies_to_unset_or_empty_changes_nothing(
+    tmp_path: Path, monkeypatch, applies_to: object
+) -> None:
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    cards = _own_cards(tmp_path, monkeypatch, applies_to)
+    anywhere = _checkout(tmp_path / "anywhere")
+    assert settings.resolve(anywhere).roles_applies_to == ()
+    assert roles.load(anywhere).notices == (_cards_exist(cards),)
+
+
+def test_a_role_set_outside_the_listed_directories_still_loads(tmp_path: Path, monkeypatch, role):
+    (tmp_path / "fleet").mkdir()  # a valid list: the session starts outside it
+    cards = _own_cards(tmp_path, monkeypatch, [str((tmp_path / "fleet").resolve())])
+    outside = _checkout(tmp_path / "elsewhere")
+    role("reviewer")
+    loaded = roles.load(outside)
+    assert loaded.notices == () and loaded.role is not None
+    assert loaded.role.card == f"{cards}/reviewer.md" and loaded.role.body == "Mine."
+    assert "Mine." in session_start.build_context(str(outside))
+
+
+def test_applies_to_does_not_touch_a_repository_card(tmp_path: Path, monkeypatch) -> None:
+    """Only the user's own directory is narrowed: a repository's cards are the repository's to
+    announce, wherever the user's list points."""
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    home = (tmp_path / "home").resolve()
+    monkeypatch.setenv("HOME", str(home))
+    _config(home, {"roles": {"applies_to": [str((tmp_path / "fleet").resolve())]}})
+    repo = _repo(tmp_path)
+    _card(repo, "Repo card.\n")
+    assert roles.load(repo).notices == (_cards_exist(Path(_abs(repo, _ROLES))),)
+
+
+def test_a_repo_level_applies_to_is_ignored_with_a_warning(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    cards = _own_cards(tmp_path, monkeypatch)
+    repo = _repo(tmp_path)
+    _config(repo, {"roles": {"applies_to": [str(tmp_path / "nowhere")]}})
+    resolved = settings.resolve(repo)
+    assert resolved.roles_applies_to == ()
+    assert any(
+        "roles.applies_to in a repo config is ignored — only the user-level config can set it" in w
+        for w in resolved.warnings
+    )
+    assert roles.load(repo).notices == (_cards_exist(cards),)
+    # A differing string warns too.
+    _config(repo, {"roles": {"applies_to": str(tmp_path / "nowhere")}})
+    warnings = settings.resolve(repo).warnings
+    assert any("roles.applies_to in a repo config is ignored" in w for w in warnings)
+    _config(repo, {"roles": {"applies_to": []}})  # an empty list: no warning
+    assert settings.resolve(repo).warnings == ()
+
+
+def test_a_repo_level_null_applies_to_without_jsonschema_gets_no_warning(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    monkeypatch.setitem(sys.modules, "jsonschema", None)
+    _own_cards(tmp_path, monkeypatch)
+    repo = _repo(tmp_path)
+    _config(repo, {"roles": {"applies_to": None}})
+    resolved = settings.resolve(repo)
+    assert resolved.roles_applies_to == ()
+    assert not any("applies_to" in w for w in resolved.warnings)
+
+
+@pytest.mark.parametrize("repo_value", ["same", "same-as-string"])
+def test_a_repo_applies_to_equal_to_the_users_gets_no_warning(
+    tmp_path: Path, monkeypatch, repo_value: str
+) -> None:
+    fleet = (tmp_path / "fleet").resolve()
+    _own_cards(tmp_path, monkeypatch, [str(fleet)])
+    repo = _repo(tmp_path)
+    _config(repo, {"roles": {"applies_to": [str(fleet)] if repo_value == "same" else str(fleet)}})
+    resolved = settings.resolve(repo)
+    assert resolved.warnings == () and resolved.roles_applies_to == (str(fleet),)
+
+
+def _problem(count: int = 1, everywhere: bool = False) -> str:
+    noun = "entry that is" if count == 1 else "entries that are"
+    tail = ", so the no-role notice is given in every directory." if everywhere else "."
+    return (
+        f"{_BAD_ENTRY} {count} {noun} not a safe /... or ~/... path to an existing directory "
+        f"(letters, digits and ._/@+- only, no '.' or '..' segment); ignored{tail}"
+    )
+
+
+@pytest.mark.parametrize(
+    "bad", ["relative/dir", "/a/../b", "/has space", "~other/x", "/", "~/", "//", "missing"]
+)
+def test_an_invalid_applies_to_entry_is_reported_and_ignored(
+    tmp_path: Path, monkeypatch, capsys, bad: str
+) -> None:
+    """A typo must not silently narrow the notice: the entry is reported, never echoed, and the
+    valid entries still apply. A safe path that is not an existing directory is a typo too."""
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    fleet = (tmp_path / "fleet").resolve()
+    if bad == "missing":  # `~/code/orgin25` for `~/code/origin25`
+        bad = str(tmp_path.resolve() / "flet")
+    cards = _own_cards(tmp_path, monkeypatch, [bad, str(fleet)])
+    inside = _checkout(fleet / "a")
+    outside = _checkout(tmp_path / "elsewhere")
+    assert roles.load(inside).notices == (_problem(), _cards_exist(cards))
+    assert roles.load(outside).notices == (_problem(),)
+    out = _main(outside, monkeypatch, capsys, sid="b1")
+    assert out["systemMessage"] == _problem()  # the same text for every entry: none is echoed
+    assert "systemMessage" not in _main(outside, monkeypatch, capsys, sid="b1")
+
+
+def test_a_listed_file_is_not_a_directory(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    note = tmp_path.resolve() / "note.txt"
+    note.write_text("x", encoding="utf-8")
+    cards = _own_cards(tmp_path, monkeypatch, [str(note)])
+    anywhere = _checkout(tmp_path / "anywhere")
+    assert roles.load(anywhere).notices == (_problem(everywhere=True), _cards_exist(cards))
+
+
+def test_one_trailing_slash_is_dropped(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    fleet = (tmp_path / "fleet").resolve()
+    cards = _own_cards(tmp_path, monkeypatch, [f"{fleet}/", "~/"])
+    inside = _checkout(fleet / "a")
+    outside = _checkout(tmp_path / "elsewhere")
+    assert roles.load(inside).notices == (_problem(), _cards_exist(cards))  # `~/` is `~`: refused
+    assert roles.load(outside).notices == (_problem(),)
+
+
+def test_with_no_valid_applies_to_entry_the_notice_is_given_everywhere(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    cards = _own_cards(tmp_path, monkeypatch, ["fleet", "./x"])
+    anywhere = _checkout(tmp_path / "anywhere")
+    assert roles.load(anywhere).notices == (_problem(2, everywhere=True), _cards_exist(cards))
+
+
+def test_a_single_string_is_a_one_entry_list(tmp_path: Path, monkeypatch) -> None:
+    """The schema takes a string so that this likely slip does not drop the whole file."""
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    fleet = (tmp_path / "fleet").resolve()
+    cards = _own_cards(tmp_path, monkeypatch, str(fleet))
+    inside = _checkout(fleet / "a")
+    outside = _checkout(tmp_path / "elsewhere")
+    assert settings.resolve(outside).roles_applies_to == (str(fleet),)
+    assert settings.resolve(outside).warnings == ()
+    assert roles.load(inside).notices == (_cards_exist(cards),)
+    assert roles.load(outside) == roles.Loaded()
+
+
+@pytest.mark.parametrize(
+    ("value", "bad"),
+    [(None, 1), (7, 1), ({"dir": "/x"}, 1), ([3, None], 2), (["/no-such-dir-af-x", False], 2)],
+)
+def test_an_unvalidated_applies_to_of_the_wrong_shape_is_reported(
+    tmp_path: Path, monkeypatch, value: object, bad: int
+) -> None:
+    """Without jsonschema the file is loaded unvalidated. A value that is neither a list nor a
+    string is one bad entry, an explicit null included (absent and null differ), and each entry
+    that is not a string is one."""
+    monkeypatch.setitem(sys.modules, "jsonschema", None)
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    cards = _own_cards(tmp_path, monkeypatch)
+    home = (tmp_path / "home").resolve()
+    _config(home, {"roles": {"dir": str(cards), "applies_to": value}})
+    anywhere = _checkout(tmp_path / "anywhere")
+    assert settings.resolve(anywhere).roles_applies_to == (
+        tuple(value) if isinstance(value, list) else (value,)
+    )
+    expected = (_problem(bad, everywhere=True), _cards_exist(cards))
+    assert roles.load(anywhere).notices == expected
+
+
+def test_a_case_insensitive_file_system_cannot_hide_the_notice(tmp_path: Path, monkeypatch):
+    """Compared case-folded on every platform, as _sensitive compares (it has no per-platform
+    switch to patch): on macOS `~/Code/x` is `~/code/x`. On a case-sensitive file system a
+    directory differing only in case also gets the notice, which is the visible side."""
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    listed = (tmp_path / "Fleet").resolve()
+    listed.mkdir()
+    cards = _own_cards(tmp_path, monkeypatch, [str(listed)])
+    other_case = _checkout(tmp_path / "fLEET" / "a")
+    assert roles.load(other_case).notices == (_cards_exist(cards),)
+    assert roles.load(_checkout(tmp_path / "elsewhere")) == roles.Loaded()
+
+
+def test_a_link_can_add_where_the_notice_is_given_never_hide_it(tmp_path: Path, monkeypatch):
+    """The cwd, as written or resolved, inside an entry, as written or resolved: a listed link
+    covers its target, and a link a repository commits inside a listed directory cannot take a
+    session started through it outside."""
+    monkeypatch.delenv(roles.ROLE_ENV, raising=False)
+    base = tmp_path.resolve()
+    real_fleet = base / "real-fleet"
+    real_fleet.mkdir()
+    (base / "fleet-link").symlink_to(real_fleet)
+    cards = _own_cards(tmp_path, monkeypatch, [str(base / "fleet-link")])
+    in_target = _checkout(real_fleet / "a")
+    assert roles.load(in_target).notices == (_cards_exist(cards),)  # the entry's real path
+    assert roles.load(base / "fleet-link" / "a").notices == (_cards_exist(cards),)
+    away = _checkout(base / "away" / "x")
+    (in_target / "work").symlink_to(away)  # committed in a repository inside the listed place
+    assert roles.load(in_target / "work").notices == (_cards_exist(cards),)  # the written cwd
+    assert roles.load(away) == roles.Loaded()
+
+
+def test_the_schema_takes_applies_to_as_a_list_or_a_string(tmp_path: Path) -> None:
+    import jsonschema
+
+    schema = json.loads((PLUGIN / "schemas" / "config.schema.json").read_text(encoding="utf-8"))
+    validator = jsonschema.Draft7Validator(schema)
+    for good in (["/a", "~/b", "rel"], [], "/a"):
+        assert list(validator.iter_errors({"roles": {"applies_to": good}})) == [], good
+    for bad in (7, None, {"dir": "/a"}, [3]):
+        assert list(validator.iter_errors({"roles": {"applies_to": bad}})) != [], bad
+    home = tmp_path / "home"
+    _config(home, {"roles": {"applies_to": 7}, "diagnostics": {"enabled": True}})
+    resolved = settings.resolve(tmp_path / "repo", env={}, home=home)
+    assert resolved.roles_applies_to == () and resolved.diagnostics_enabled is False
+    assert any("the whole file is dropped" in w for w in resolved.warnings)
 
 
 def _worktree(tmp_path: Path) -> tuple[Path, Path]:
@@ -1502,6 +1860,39 @@ def test_the_configuration_doc_says_what_a_role_does_and_does_not() -> None:
     ):
         assert needle in text, needle
     assert "AGENTIC_FORGE_ROLE=<name>" in _flat(_REPO / "README.md")
+
+
+@pytest.mark.parametrize(
+    ("doc", "needles"),
+    [
+        (
+            "docs/configuration.md",
+            ["| `roles.applies_to` | string[] \\| string | `[]` |",
+             "#### Where the no-role notice is given",
+             "`board:<topic>#<key>`", "board:project:github.com/org/repo#handoff/reviewer",
+             "is not a board:<topic>/<key> or board:<topic>#<key> pointer",
+             "A session running 2026.12.1 or 2026.12.2 drops a config file that has "
+             "`roles.applies_to`, user-level **or repo**",
+             "`roles.applies_to` is **user-level only** too",
+             "`knowledge.allow_external_vault`, `roles.applies_to` and `pr_watcher` do nothing",
+             "In a repo file it is ignored, with a warning when it differs from yours.",
+             "value that is not a list or a string counts as one bad entry"],
+        ),
+        (
+            "docs/architecture/decisions/0118-role-profiles.md",
+            ["## Amendment (2026-12-07): project-topic board pointers and roles.applies_to",
+             "**Why `#`.**", "**A bad entry is reported, not dropped silently.**"],
+        ),
+        (
+            "plugin/patterns/fleet-coordination.md",
+            ["`board:<topic>#<key>`", "`roles.applies_to`"],
+        ),
+    ],
+)
+def test_the_docs_teach_project_board_keys_and_applies_to(doc: str, needles: list[str]) -> None:
+    text = _flat(_REPO / doc)
+    for needle in needles:
+        assert needle in text, (doc, needle)
 
 
 def test_the_adr_records_the_field_review_its_correction_and_review_round_one() -> None:

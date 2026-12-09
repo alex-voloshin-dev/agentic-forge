@@ -410,3 +410,75 @@ Codex approved. The last touches:
 - **What was not verified live.** The 10,000-character hook output cap and the meaning of `agent_type` in a
   SessionStart payload are taken from Claude Code's hook documentation as the coordinator relayed them. The
   tests drive the hooks with those payloads.
+
+## Amendment (2026-12-07): project-topic board pointers and roles.applies_to
+
+A field report from Origin25's strategist window (2026-12-07) raised two points. Both were verified
+against the code before this change.
+
+**1. A card could not point at a key on a kommutator project topic.** `handoff` and `also_read` took a
+board key only as `board:<topic>/<key>`, with the topic in `[A-Za-z0-9._@+-]{1,90}`. A kommutator project
+topic is `project:<project_key>`, for example `project:github.com/org/repo`: it holds `:` and `/`. The hub
+takes a topic of 1 to 120 characters and a board key of 1 to 120, as observed in kommutator 0.19.2's
+published client on 2026-12-07: `LIMITS.topicName: 120` and `LIMITS.boardKey: 120`, used by its
+`TopicName` and `BoardKey` zod schemas (`string().min(1).max(...)`), in the plugin's
+`runtime/payload/app/dist/chunk-7BCFOEPE.js`, lines 79-85, 96 and 101. Because a `/` may occur in a topic
+and in a key alike, `board:<topic>/<key>` cannot be split once the topic may hold `/`.
+
+- **Decision.** A second form, `board:<topic>#<key>`: the topic in `[A-Za-z0-9._@+:/-]{1,120}`, the key in
+  `[A-Za-z0-9._/@+-]{1,120}`, exactly one `#` (`roles._BOARD_TOPIC`, matched whole). The first form is
+  unchanged, the same pattern and the same behaviour. Both stay pointers, shown as written in the role
+  block (`` Handoff: `board:project:github.com/org/repo#handoff/reviewer`. ``) and never read.
+- **Why `#`.** The separator must be a character neither part can hold, or the split is ambiguous again.
+  `#` is in neither class. Also, YAML does not start a comment at a `#` with no blank before it, so the
+  value needs no quotes, under PyYAML and under the strict fallback reader alike.
+- **Rejected:** splitting at the *last* `/` (a key such as `handoff/reviewer` holds one too); a
+  separate `board_topic:` field (two fields for one pointer, and `also_read` is a list); widening the
+  first form's topic class (it would accept the same string with two different splits).
+- **Unchanged:** ASCII only, no space, backtick, control or zero-width character, so the shown text is
+  the validated text. The refusal notice now names both forms: `<field> is not a board:<topic>/<key> or
+  board:<topic>#<key> pointer, so it is ignored.`
+
+**2. With a user-level `roles.dir`, the no-role notice fired everywhere.** `agentic-forge: no role set
+(AGENTIC_FORGE_ROLE is empty) — cards exist in <dir>` is given when the roles directory holds cards. With
+the user's own directory, that is every top-level session started without the variable, in any directory,
+including the many where the user never runs a role.
+
+- **Decision.** An opt-in user-level setting, `roles.applies_to`: a list of `/...` or `~/...` directories,
+  or one such string, read as a one-entry list. When the roles directory in use is the user's own (a
+  user-level absolute `roles.dir` outside the checkout) and the list is not empty, the no-role notice is
+  given only when the session's working directory is one of the listed directories or inside one
+  (`roles._applies`). Unset or empty: unchanged. It affects only that notice. A session that sets a role
+  loads its card exactly as before, wherever it starts, and a repository's cards are announced as before.
+- **How "inside" is decided** (review round 1). The cwd, as written (`os.path.abspath`) or as resolved,
+  is inside an entry, as written (`~` expanded, normalised, one trailing `/` dropped) or as resolved, all
+  compared case-folded, as `_sensitive` compares on every platform. Each extra form only adds places where
+  the notice is given, which is the safe side: the setting can only suppress a notice. So a link that a
+  repository commits inside a listed directory cannot take a session started through it outside, and
+  `~/Code` matches `~/code` on a case-insensitive file system. The cost, a directory on a case-sensitive
+  file system that differs only in case also gets the notice, is on the visible side.
+- **A bad entry is reported, not dropped silently.** An entry must pass the rule every roles path follows
+  (`roles._absolute`: `/...` or `~/...`, `[A-Za-z0-9._/@+-]`, no empty, `.` or `..` segment), and its real
+  path must be an existing directory (review round 1), so a misspelt `~/code/orgin25` is a bad entry. A
+  value that is not a list or a string counts as one bad entry, an explicit `null` included (an absent
+  key is unset, a `null` is not: the codex finding of review round 1), and each entry that is not a
+  string as one. Bad entries are ignored, and the session is told once, with their count and never their
+  text: `roles.applies_to in your user-level config has N entries that are not a safe /... or ~/... path
+  to an existing directory (...); ignored.` Silence was rejected: a typo would quietly narrow the notice
+  that exists to catch a window launched without its role. With no valid entry left, the notice is given
+  everywhere, as unset, and the problem notice says so. This follows `roles.dir`: the shape is checked in
+  code (a notice), and the schema checks only the type (an array of strings, or a string, so that a
+  likely slip does not drop the whole file), since a pattern there would drop the whole file.
+- **User-level only.** It narrows where the user's own cards are announced, so it is the user's, like
+  `state.in_repo` (ADR 0102). `settings` reads it from the user-level file only
+  (`Settings.roles_applies_to`) and removes a repo file's before the merge, with a warning when the repo's
+  value differs from the user's. An empty list (or, without `jsonschema`, a null) gets none.
+- **Older releases.** The `roles` object of the 2026.12.1 and 2026.12.2 schema has
+  `additionalProperties: false` and only `dir`, so with `jsonschema` installed they drop a config file
+  that has `roles.applies_to`, user-level or repo, even `[]`. Verified by running 2026.12.2's
+  `settings.resolve` (`ca86bb1`) on each: `$.roles fails the schema's additionalProperties rule — the
+  whole file is dropped until it is fixed`. 2026.11.22 (`9d27d7c`), whose schema has no `roles` at all,
+  drops either file if it has `roles` (`$ fails the schema's additionalProperties rule`), also verified.
+  So the shipped example leaves the key out (a team copying it into a committed repo file would lose the
+  whole file for teammates on those releases), and docs/configuration.md says to add it to the user-level
+  file only.

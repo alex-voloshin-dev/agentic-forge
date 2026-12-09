@@ -18,6 +18,34 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   skipped, PreCompact output is ignored, `${CLAUDE_PLUGIN_ROOT}` is unset for the model's shell, and the sandbox may
   block our CLIs. It predicts that hook approvals go stale after each plugin update (re-approve in `/hooks`). Each
   statement is labelled observed, per source or predicted. Linked from README.md's install section.
+- **A role card can point at a key on a kommutator project topic: `board:<topic>#<key>`** (ADR 0118, amendment of
+  2026-12-07; field report, Origin25's strategist). `handoff` and `also_read` took a board key only as
+  `board:<topic>/<key>`, whose topic cannot hold `:` or `/`, so `project:github.com/org/repo` could not be named; and
+  since a `/` may occur in a topic and a key alike, that form cannot be split once the topic holds one. The new form
+  separates them with `#`, which neither part may hold: the topic in letters, digits and `._@+:/-`, the key in
+  letters, digits and `._/@+-`, each 1 to 120 characters, exactly one `#`, e.g.
+  `handoff: board:project:github.com/org/repo#handoff/reviewer`. The 120/120 limits are the hub's as observed in
+  kommutator 0.19.2's published client on 2026-12-07 (`LIMITS.topicName: 120`, `LIMITS.boardKey: 120`, behind its
+  `TopicName` and `BoardKey` zod schemas, in its dist bundle). The key is shown in the role block as written and
+  never read, like the first form, which is unchanged. Anything else starting with `board:` is refused with the
+  notice `... is not a board:<topic>/<key> or board:<topic>#<key> pointer, so it is ignored.`
+- **`roles.applies_to`: where the "no role set" notice is given** (ADR 0118, amendment of 2026-12-07). With your own
+  cards in a user-level absolute `roles.dir`, `agentic-forge: no role set (AGENTIC_FORGE_ROLE is empty) — cards exist
+  in <dir>` came in every top-level session started without the variable, in any directory. Set
+  `{"roles": {"applies_to": ["~/code/origin25"]}}` (or the bare string) in `~/.agentic-forge/config.json` and it comes
+  only when the session's working directory, as written or as resolved, is a listed directory or inside one, as
+  written or as resolved, compared case-folded: a link or a case-insensitive file system can add places where the
+  notice is given, never hide it. Unset or `[]` changes nothing; a session that sets a role loads its card as before
+  wherever it starts; a repository's cards are announced as before. A bad entry (not a safe `/...` or `~/...` path,
+  not an existing directory, not a string, or a value that is neither a list nor a string, `null` included) is
+  ignored and counted (with `jsonschema` installed, a value of the wrong type fails the schema and drops the
+  whole user-level file instead) in a once-per-session notice that never echoes it; with none valid the notice is given
+  everywhere. One trailing `/` is dropped. User-level only: a repo file's value is ignored, with a warning when it
+  differs from yours. **Sessions on 2026.12.1 or 2026.12.2 drop a config file containing `roles.applies_to`, the
+  user-level file or a repo's, even with `[]`**, when `jsonschema` is installed (their `roles` schema allows only
+  `dir`), the same way 2026.11.22 drops one containing `roles`; update every installation first and keep the key
+  out of committed repo files. `plugin/config.example.json` leaves the key out for that reason; add it to
+  your user-level file only. See docs/configuration.md, "Where the no-role notice is given".
 
 ### Changed
 

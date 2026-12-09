@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "agentic-forge plugin config",
-  "description": "Plugin configuration (ADR 0041). The SAME schema validates two files: the user-level ~/.agentic-forge/config.json (cross-project, ADR 0049) and the per-repo <repo>/.agentic-forge/config.json. Precedence: built-in defaults < user-level < per-repo < env vars, except the keys a repo file cannot set (ADR 0100/0102/0103). All keys are optional; omitted keys fall back to built-in defaults. A committed example with every key lives at plugin/config.example.json (see docs/configuration.md). These files are COMMITTED \u2014 do not put secrets (API keys, tokens) in them; use env vars for those.",
+  "description": "Plugin configuration (ADR 0041). The SAME schema validates two files: the user-level ~/.agentic-forge/config.json (cross-project, ADR 0049) and the per-repo <repo>/.agentic-forge/config.json. Precedence: built-in defaults < user-level < per-repo < env vars, except the keys a repo file cannot set (ADR 0100/0102/0103/0118). All keys are optional; omitted keys fall back to built-in defaults. A committed example with every key but roles.applies_to lives at plugin/config.example.json (see docs/configuration.md). These files are COMMITTED \u2014 do not put secrets (API keys, tokens) in them; use env vars for those.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -237,6 +237,16 @@
         "dir": {
           "type": "string",
           "description": "Directory of the role cards. Default .agentic-forge/roles. In a repo file: relative to the main checkout's root and resolving inside it. In the user-level file it may also be absolute (or ~/...), and then it wins over the repo's. Its shape and length are checked in code, not here, so a bad value cannot drop the whole file; a bad value means no card is read and the session is told once."
+        },
+        "applies_to": {
+          "type": [
+            "array",
+            "string"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "User-level file only (a repo file's is ignored, with a warning when it differs from yours). Absolute directories (/... or ~/...) where a session started with no AGENTIC_FORGE_ROLE is told that cards exist; elsewhere it is not. A single string is read as a one-entry list. Applies only when the cards come from your own user-level roles.dir, outside the checkout; it never changes a session that sets a role. Empty or unset: the notice is given in every directory. An entry that is not a safe absolute path to an existing directory is ignored, and the session is told once: the path's shape is checked in code, not here, so a mistyped path cannot drop the whole file (a value that is neither an array of strings nor a string still does). Releases before this key existed (2026.12.2 and earlier) drop a user-level or repo file that has it, when jsonschema is installed."
         }
       }
     }

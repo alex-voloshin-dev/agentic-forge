@@ -146,6 +146,10 @@ ledger.
 **Whom I go to.** Per kind of question: the handle to ask, and when to escalate to the human owner.
 ```
 
+A board pointer is `board:<topic>/<key>`, or `board:<topic>#<key>` when the topic holds `:` or `/`,
+as a hub's per-project topic may: `handoff: board:project:github.com/org/repo#handoff/reviewer`.
+Either is shown as written and never read.
+
 Every frontmatter field is optional, and a key the plugin does not know is ignored. The card can only
 **narrow**: it changes what the routing note says and what the session is told to read, never a
 permission, a tool or a hook. The ledger can only narrow too: it records where the work stands and
@@ -161,7 +165,9 @@ pointers must lie under `.agentic-forge/`, and only files under `.agentic-forge/
 pointed at, since in the compaction instructions it would read as an instruction. A card is your own
 only when your user-level `roles.dir` names a directory outside the checkout. Such a card may point
 anywhere but at credentials, and files under that directory may be read in, labelled as not from the
-user.
+user. A session started there without the variable is told once that cards exist, in every directory;
+the user-level `roles.applies_to` (a list of `/...` or `~/...` directories) limits that notice to the
+directories your role windows start in, and changes nothing for a session that sets a role.
 
 A user's instruction or approval keeps its own scope across a compaction: the summary keeps who gave
 it, where, for what and until when, and a one-action approval only while it is unused; nothing widens

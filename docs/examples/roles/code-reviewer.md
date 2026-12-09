@@ -8,6 +8,8 @@ skills_deny:                       # advice: the note says this role should not 
   - pr-watch
 ledger: .agentic-forge/ledgers/code-reviewer.md   # a pointer: read at every start
 also_read: [.agentic-forge/ledgers/standing-limits.md]
+# A board pointer, never read. On a topic holding ':' or '/' (a kommutator project topic), use '#':
+# board:project:github.com/org/repo#handoff/code-reviewer
 handoff: "board:roles/code-reviewer/handoff"
 compact_keep: .agentic-forge/ledgers/code-reviewer-keep.md   # re-read after a compaction
 ---
