@@ -135,7 +135,8 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   `branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`,
   and git's own `for-each-ref` `%(push:remotename)`/`%(push)` must agree. Any push runs whole when
   a remote name has a blank or `+`, the push url is not the one fetch url, the remote has no
-  configured url, or another remote is named `<r>/…`. An empty set skips any
+  configured url, another remote is named `<r>/…`, or another remote's fetch refspec can write
+  under `refs/remotes/<r>/`. An empty set skips any
   gate, so an empty commit passes. `ruff check .` becomes `ruff check ./a.py …` over the lintable
   changed files under `cwd`, and is skipped when there are none, so old findings in other files do
   not block. It stays whole when the commit touches a ruff config, a user-level ruff config exists,

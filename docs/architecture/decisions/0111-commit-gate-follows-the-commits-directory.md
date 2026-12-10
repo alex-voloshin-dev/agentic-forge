@@ -176,10 +176,11 @@ guarantee comes from the matcher's grammar, not from the tests.
 
 ## Amendment (2026-12-10): a multi-line message in plain quotes is followed
 
-Field report 026ec13e: `cd <root> && git add qa/x.md && git commit -q -m "x<newline><newline>Co-Authored-By: y"` kept
+Field report 026ec13e: `cd <root> && git add qa/x.md && git commit -q -m "x<newline><newline>Co-Authored-By: y" && git push -q -u origin b` kept
 the start directory, because `_plain_segments` reads words with `gate_scope._WORD`, which refused a newline even inside
 quotes; the start directory's whole gate then blocked a root commit. `_WORD` now takes a newline inside a single- or
-double-quoted part (inside double quotes still no `$`, backtick or backslash), so that line is followed to the root. A
+double-quoted part (inside double quotes still no `$`, backtick or backslash), so that line, push included, is
+followed to the root, where the root's own gate runs whole (a `cd` line is never narrowed). A
 newline outside quotes is still not a blank, so a line with one keeps the start directory, as `;` does; `"$(...)"`
 spanning lines is still refused. The Limits entry "a multi-line message in plain quotes ... keep the start directory"
 no longer holds for plain quotes. ADR 0101's amendment of the same date records the narrowing side.
