@@ -129,7 +129,9 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   <current branch>`, each optionally `-u`. For those, git says what changes: staged paths, plus
   tracked changes for `-a`, plus what a `git add` covers including untracked files; for a push that
   can only send this branch to its own name, the files in commits that its tracking ref lacks, or
-  `--not --remotes=<r>` where there is no such ref, merge diffs included. An empty set skips any
+  `--not --remotes=<r>` where there is no such ref, merge diffs included. A bare `git push` takes its
+  remote from `@{push}`, or, for a first push (no `branch.<b>.merge`), as git picks it:
+  `branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`. An empty set skips any
   gate, so an empty commit passes. `ruff check .` becomes `ruff check ./a.py …` over the lintable
   changed files under `cwd`, and is skipped when there are none, so old findings in other files do
   not block. It stays whole when the commit touches a ruff config, a user-level ruff config exists,
