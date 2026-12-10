@@ -9,6 +9,8 @@ Corrects a claim in [0009](0009-engine-roles-and-handoff.md) (engine roles) and 
 
 > **Amended 2026-11-12 by [ADR 0110](0110-the-field-queue-items-7-to-15.md):** outside `docs/` the architect may also write `tech-design.md` into an existing slug-named feature folder and ADR records into its `adr/`/`adrs/`/`decisions/` or an existing ADR-series directory; every earlier refusal stays.
 
+> **Amended 2026-12-10 (below):** every held role may call `SubagentHandback`, the tool by which its report reaches the caller.
+
 ## Context
 
 A field report, sent privately, counted 813 Bash calls made by `reviewer` and `security-engineer` lenses over four
@@ -261,3 +263,20 @@ in the orchestrating session, which has the stack's tools (step 3, "verify each 
   - The version check asks the `git` on the hook's `PATH`, which can differ from the shell's (section 2).
   - A session started as one of these roles (`claude --agent agentic-forge:reviewer`) carries that `agent_type` on
     every call and is held to the role's scope too.
+
+## Amendment (2026-12-10): the report a role hands back
+
+- **Problem.** Claude Code (seen on 2.1.341) delivers a background subagent's final report only through a
+  `SubagentHandback` call; plain text at the end of the run is not shown to the caller. The matcher reaches every
+  tool but Read, Grep and Glob, and `role_scope` refused every tool outside a held role's list, so each held role
+  (`reviewer`, `security-engineer`, `reader`, `grader`, `architect`) did its work and then had its report refused:
+  the caller saw only "ended without delivering a report". A review lens in `develop`, `code-review` or
+  `deep-review` returned nothing.
+- **Decision.** `role_scope.REPLY_TOOLS = {"SubagentHandback"}` is allowed for every held role, ahead of the tool
+  check. The hook script keeps the same set and lets it through before any import, so a broken library cannot
+  swallow the report (a test keeps the two sets equal, as it does for the held roles). The roles' `tools:` lists
+  are unchanged: Claude Code gives the tool to a subagent whatever its list says (a `software-engineer`, whose list
+  does not name it, handed back normally), and the allowlist test still compares the lists with `ROLE_TOOLS`.
+- **Why it is safe.** The tool only returns text to the caller, as the role's final message always did; it reads
+  no file and runs nothing. Only that exact name passes; any other tool outside a role's list is still refused.
+

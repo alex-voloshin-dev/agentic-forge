@@ -9,6 +9,13 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ### Fixed
 
+- **The read-only roles can hand their report back again** (ADR 0106, amendment of 2026-12-10). Claude Code now
+  delivers a background subagent's final report only through the `SubagentHandback` tool, and the `role_scope` hook
+  refused every tool outside a held role's list, so `reviewer`, `security-engineer`, `reader`, `grader` and `architect`
+  finished their work and the caller got "ended without delivering a report": a review step in `develop`,
+  `code-review` or `deep-review` came back empty (seen live on Claude Code 2.1.341). `SubagentHandback` is now let
+  through for every held role, by the hook script before any import and by `role_scope.decide`; it reads and writes
+  nothing. Every other tool outside a role's list is still refused.
 - **A first push of a new branch is narrowed again, not gated whole** (ADR 0101, amendment of 2026-12-10; field report
   49a123b2). A bare `git push` took its remote from `@{push}`, which fails for a branch with no upstream, so the whole
   gate ran in the session's cwd: docs-only pushes from a worktree left in a Python directory were blocked by its 1,290

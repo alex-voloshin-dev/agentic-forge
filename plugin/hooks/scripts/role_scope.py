@@ -39,6 +39,9 @@ HELD_ROLES = frozenset({
     "agentic-forge:reviewer", "agentic-forge:security-engineer", "agentic-forge:grader",
     "agentic-forge:architect", "agentic-forge:reader",
 })
+# The report a held role hands back to its caller is always let through, before any import, so a
+# broken library cannot swallow it; a test keeps this equal to role_scope.REPLY_TOOLS.
+REPLY_TOOLS = frozenset({"SubagentHandback"})
 
 
 def _use_lib() -> None:
@@ -93,6 +96,9 @@ def main() -> int:
     agent_type = payload.get("agent_type")
     if not isinstance(agent_type, str) or agent_type not in HELD_ROLES:
         return 0  # not a held role (a list or dict cannot even be looked up): exit, no import
+    tool = payload.get("tool_name")
+    if isinstance(tool, str) and tool in REPLY_TOOLS:
+        return 0  # the role's report to its caller: no import, nothing to check
     try:
         _use_lib()
         from agentic_forge import role_scope
