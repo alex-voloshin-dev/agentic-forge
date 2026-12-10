@@ -1140,6 +1140,43 @@ def test_hook_allows_silently(
     assert capsys.readouterr() == ("", "")
 
 
+@pytest.mark.parametrize("agent_type", sorted(role_scope.ROLE_TOOLS))
+def test_every_held_role_may_hand_its_report_back(agent_type: str) -> None:
+    """`SubagentHandback` is how a background subagent's report reaches its caller: refusing it
+    loses the report (seen live on Claude Code 2.1.341, 2026-12-10)."""
+    assert role_scope.decide(_tool("SubagentHandback", agent_type)) == role_scope.ALLOW
+
+
+def test_the_hook_script_knows_the_reply_tools_without_the_library() -> None:
+    assert role_scope_hook.REPLY_TOOLS == role_scope.REPLY_TOOLS
+
+
+@pytest.mark.parametrize("agent_type", sorted(role_scope.ROLE_TOOLS))
+def test_hook_lets_a_held_role_hand_back_silently_even_when_the_library_fails(
+    agent_type: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(role_scope, "respond", _boom)
+    _stdin(monkeypatch, json.dumps(_tool("SubagentHandback", agent_type)))
+    assert role_scope_hook.main() == 0
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("tool", ["subagenthandback", "SubagentHandback2", "Agent", "SendMessage"])
+def test_only_the_reply_tool_itself_is_let_through(tool: str) -> None:
+    decision = role_scope.decide(_tool(tool, READER))
+    assert decision.block
+    assert decision.rule == "role-tool"
+
+
+def test_hook_with_an_unhashable_tool_name_still_decides(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _stdin(monkeypatch, json.dumps({**_tool("x", READER), "tool_name": ["SubagentHandback"],
+                                    "cwd": str(tmp_path)}))
+    assert role_scope_hook.main() == 0
+    assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
 @pytest.mark.parametrize("text", ["", "not json", "[1, 2]", '"a string"', "null", "{"])
 def test_hook_fails_open_silently_on_a_payload_it_cannot_read(
     text: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

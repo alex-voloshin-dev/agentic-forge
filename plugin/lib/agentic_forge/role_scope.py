@@ -60,6 +60,7 @@ __all__ = [
     "ALLOW",
     "PLUGIN_NAMESPACE",
     "ROLE_TOOLS",
+    "REPLY_TOOLS",
     "GIT_ROLES",
     "READ_ONLY_GIT_SUBCOMMANDS",
     "FORBIDDEN_GIT_OPTIONS",
@@ -92,6 +93,11 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
     f"{PLUGIN_NAMESPACE}:reader": _READ,
     f"{PLUGIN_NAMESPACE}:architect": _READ | {"Write"},
 }
+# Tools Claude Code gives every subagent to answer its caller, and nothing else: a role must be able
+# to hand its report back. `SubagentHandback` delivers a background subagent's final report (since
+# Claude Code 2.1.34x; without it the report is lost). It reads and writes nothing, so every held
+# role may use it; the hook script keeps the same set so a failed import does not refuse it.
+REPLY_TOOLS = frozenset({"SubagentHandback"})
 # The roles whose Bash is held to the read-only git rule.
 GIT_ROLES = frozenset({f"{PLUGIN_NAMESPACE}:reviewer", f"{PLUGIN_NAMESPACE}:security-engineer"})
 _ARCHITECT = f"{PLUGIN_NAMESPACE}:architect"
@@ -712,6 +718,8 @@ def _evaluate(payload: dict[str, Any]) -> tuple[Decision, GitCall | None]:
         return ALLOW, None
     agent_type = str(payload["agent_type"])
     tool = str(payload.get("tool_name") or "")
+    if tool in REPLY_TOOLS:
+        return ALLOW, None
     if tool not in ROLE_TOOLS[agent_type]:
         shown = _excerpt(tool) or "(no tool name)"
         refused = f"the tool {shown} is outside this role's scope"
