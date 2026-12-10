@@ -1356,6 +1356,19 @@ def test_a_listed_remote_name_is_never_split_on_blanks(mono: Mono) -> None:
     assert mono.argvs() == [WHOLE_RUFF]
 
 
+@pytest.mark.parametrize("separator", ["\x1c", "\x1e", "\x85", "\u2028"])
+def test_a_listed_remote_name_is_split_only_on_newlines(mono: Mono, separator: str) -> None:
+    """`splitlines` also splits on these: `a<sep>b` would read as two names `_REF` accepts."""
+    other = mono.base / "other.git"
+    mono.git("init", "-q", "--bare", str(other))
+    mono.git("config", f"remote.a{separator}b.url", str(other))
+    assert f"a{separator}b\n" in mono.git("remote")
+    with pytest.raises(gate_scope._GitFailed):
+        gate_scope._remotes(str(mono.root), time.monotonic() + 5)
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
 @pytest.mark.parametrize("implicit", ["origin", "up"])
 def test_a_first_push_asks_git_which_remote_even_when_none_is_named(
     mono: Mono, implicit: str
@@ -1439,6 +1452,57 @@ def test_a_remote_named_under_another_runs_whole(mono: Mono) -> None:
     assert mono.argvs() == [WHOLE_RUFF]
     assert mono.hook("git push -u origin topic").returncode == 2
     assert mono.argvs() == [WHOLE_RUFF]
+
+
+@pytest.mark.parametrize("command", ["git push", "git push -u origin topic", "git push origin"])
+def test_another_remotes_fetch_writing_under_this_remote_runs_whole(
+    mono: Mono, command: str
+) -> None:
+    """`upstream` fetches into `refs/remotes/origin/up/*`, so `origin/up/main` looks like something
+    `origin` has. A branch made from it and pushed to `origin` read as nothing new, and its bad file
+    landed there unchecked (review round 3, reproduced)."""
+    _second_remote(mono, "upstream")
+    mono.git("config", "remote.upstream.fetch", "+refs/heads/*:refs/remotes/origin/up/*")
+    mono.git("switch", "-q", "-c", "u")
+    mono.commit("svc/up_bad.py", _BAD)
+    mono.git("push", "-q", "upstream", "HEAD:main")
+    mono.git("switch", "-q", "main")
+    mono.git("branch", "-q", "-D", "u")
+    mono.git("fetch", "-q", "upstream")
+    mono.git("switch", "-q", "--no-track", "-c", "topic", "refs/remotes/origin/up/main")
+    assert gate_scope._others_write_under(str(mono.root), time.monotonic() + 5, "origin")
+    assert mono.hook(command).returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+    _real_push(mono, "git -c push.autoSetupRemote=true push origin topic")
+    landed = mono.git("ls-tree", "-r", "--name-only", "refs/heads/topic", cwd=mono.origin)
+    assert "svc/up_bad.py" in landed.split()
+
+
+@pytest.mark.parametrize(
+    ("refspec", "writes"),
+    [
+        ("+refs/heads/*:refs/remotes/origin/up/*", True),
+        ("+refs/heads/main:refs/remotes/origin/main", True),
+        ("+refs/heads/*:refs/remotes/*", True),  # a glob whose prefix is above it
+        ("+refs/heads/*:refs/remotes/orig*", True),
+        ("+refs/*:refs/*", True),  # a mirror's
+        ("+refs/heads/*:remotes/origin/*", True),  # not `refs/`: not read, so yes
+        ("+refs/heads/*: refs/remotes/upstream/*", True),  # as written: a blank first
+        ("+refs/heads/*:refs/remotes/upstream/*", False),
+        ("+refs/heads/*:refs/remotes/originx/*", False),
+        ("+refs/heads/*:refs/remotes/origin", False),  # the ref beside the directory, not in it
+        ("^refs/heads/skip", False),  # a negative refspec stores nothing
+        ("refs/heads/main", False),  # no destination: FETCH_HEAD only
+    ],
+)
+def test_which_fetch_destinations_count_as_writing_under_a_remote(
+    mono: Mono, refspec: str, writes: bool
+) -> None:
+    _second_remote(mono, "upstream")
+    mono.git("config", "remote.upstream.fetch", refspec)
+    cwd, deadline = str(mono.root), time.monotonic() + 5
+    assert gate_scope._others_write_under(cwd, deadline, "origin") is writes
+    assert not gate_scope._others_write_under(cwd, deadline, "upstream")  # its own: not "another"
 
 
 # Every shape here must behave exactly as master: read as uncertain, the old finding blocks even
@@ -2729,6 +2793,11 @@ def test_field_026ec13e_a_multi_line_message_after_a_cd_is_followed(
     done = _hook_as(mono, python, command)
     assert done.returncode == 0, done.stderr
     assert mono.ran() == [root_run]  # a `cd` line is never narrowed: the root's gate, whole
+    field = command + " && git push -q -u origin main"  # the field line went on to push
+    assert guardrails.commit_dir(field, str(mono.root / "svc")) == str(mono.root)
+    done = _hook_as(mono, python, field)
+    assert done.returncode == 0, done.stderr
+    assert mono.ran() == [root_run]
     subprocess.run(["bash", "-c", command], cwd=mono.root / "svc", env=mono.env, check=True,
                    capture_output=True)
     message = mono.git("log", "-1", "--format=%B").strip()
@@ -2766,8 +2835,14 @@ def test_a_newline_outside_quotes_or_with_expansion_keeps_the_start_directory(
     assert mono.argvs() == [WHOLE_RUFF]
 
 
-def test_a_multi_line_message_is_one_word_in_every_shell(tmp_path: Path) -> None:
-    """What the matcher reads as one quoted word, each shell passes as that one argument."""
+def _heredoc_shape(command: str) -> bool:
+    """A heredoc message the matcher reads through a stand-in word: not what the shell passes."""
+    return any(pattern.fullmatch(command) for pattern, _ in gate_scope._HEREDOC_MESSAGES)
+
+
+def _assert_shells_pass_the_words(tmp_path: Path, commands: list[str]) -> None:
+    """Each shell runs each command against a `git` that records its argv as JSON, one line per
+    call (an argument may hold a newline), and passes exactly the words `shlex` reads."""
     record = tmp_path / "argv.json"
     (tmp_path / "bin").mkdir()
     tool = tmp_path / "bin" / "git"
@@ -2779,9 +2854,7 @@ def test_a_multi_line_message_is_one_word_in_every_shell(tmp_path: Path) -> None
     env = {"PATH": f"{tool.parent}{os.pathsep}/usr/bin:/bin", "HOME": str(tmp_path)}
     shells = [shell for shell in map(shutil.which, ("zsh", "bash", "dash")) if shell]
     assert shells
-    multi = [c for c in SIMPLE if "\n" in c and "<<" not in c]
-    assert len(multi) == 3
-    for command in multi:
+    for command in commands:
         words = shlex.split(command)
         cut = words.index("&&") if "&&" in words else len(words)
         expected = [words[1:cut], *([words[cut + 2 :]] if cut < len(words) else [])]
@@ -2790,6 +2863,13 @@ def test_a_multi_line_message_is_one_word_in_every_shell(tmp_path: Path) -> None
             subprocess.run([shell, "-c", command], env=env, cwd=tmp_path, check=True)
             got = [json.loads(line) for line in record.read_text().splitlines()]
             assert got == expected, (shell, command)
+
+
+def test_a_multi_line_message_is_one_word_in_every_shell(tmp_path: Path) -> None:
+    """What the matcher reads as one quoted word, each shell passes as that one argument."""
+    multi = [c for c in SIMPLE if "\n" in c and not _heredoc_shape(c)]
+    assert len(multi) == 4  # the literal `-m 'x -m "$(cat <<'E' …'` among them
+    _assert_shells_pass_the_words(tmp_path, multi)
 
 
 @pytest.mark.parametrize("python", _HOOK_PYTHONS)
@@ -2873,18 +2953,6 @@ def test_real_zsh_expands_what_the_matcher_refuses(tmp_path: Path) -> None:
 
 
 def test_every_shell_passes_the_words_the_matcher_read(tmp_path: Path) -> None:
-    log = tmp_path / "log"
-    env = _recording_git(tmp_path / "bin", log)
-    shells = [shell for shell in map(shutil.which, ("zsh", "bash", "dash")) if shell]
-    assert shells
-    for command in SIMPLE:
-        if "<<" in command or "\n" in command:  # a heredoc's stand-in; the log is line-based
-            continue
-        words = shlex.split(command)
-        cut = words.index("&&") if "&&" in words else len(words)
-        expected = [words[1:cut], *([words[cut + 2 :]] if cut < len(words) else [])]
-        for shell in shells:
-            log.unlink(missing_ok=True)
-            subprocess.run([shell, "-c", command], env=env, cwd=tmp_path, check=True)
-            got = [line.split("\0")[:-1] for line in log.read_text().split("\n")[:-1]]
-            assert got == expected, (shell, command)
+    commands = [command for command in SIMPLE if not _heredoc_shape(command)]
+    assert len(SIMPLE) - len(commands) == 5  # the heredoc shapes, and only those
+    _assert_shells_pass_the_words(tmp_path, commands)

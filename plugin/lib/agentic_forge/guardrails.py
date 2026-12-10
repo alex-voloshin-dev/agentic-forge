@@ -1497,7 +1497,8 @@ _COMMIT_DIR_BUDGET = 2.0  # seconds for all four git reads (the hook is capped a
 def _plain_segments(command: str) -> list[list[str | None]] | None:
     """``command`` as ``&&``-joined segments of words, or None unless every character is one of: a
     word of safe characters and plain quotes (``gate_scope._WORD``: no expansion, glob, tilde,
-    brace, backslash or newline), a balanced heredoc message (None stands for it), blanks, ``&&``.
+    brace or backslash, and a newline only inside quotes), a balanced heredoc message (None stands
+    for it), blanks, ``&&``.
     No other separator, redirection, comment, subshell or group can then be in the line."""
     from agentic_forge import gate_scope
 

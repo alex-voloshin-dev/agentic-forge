@@ -195,7 +195,8 @@ def _config(cwd: str, deadline: float, key: str) -> str | None:
 def _remotes(cwd: str, deadline: float) -> list[str]:
     """`git remote`, one name per line as git prints it. A name the matcher's shape refuses (a
     space, a `+`) could be misread anywhere it is compared, so any such name fails the read."""
-    names = _git(cwd, deadline, "remote").decode("utf-8", "replace").splitlines()
+    names = _git(cwd, deadline, "remote").decode("utf-8", "replace").split("\n")
+    names = names[:-1] if names[-1:] == [""] else names  # not `splitlines`: it splits on \x1c too
     if not all(_REF.fullmatch(name) for name in names):
         raise _GitFailed
     return names
@@ -226,6 +227,26 @@ def _same_place(cwd: str, deadline: float, remote: str) -> None:
     push = _git(cwd, deadline, "remote", "get-url", "--push", "--all", remote).splitlines()
     if len(fetch) != 1 or push != fetch:
         raise _GitFailed
+
+
+def _others_write_under(cwd: str, deadline: float, remote: str) -> bool:
+    """Might another remote's fetch write under `refs/remotes/<remote>/`? Its refs would then count
+    as what ``remote`` has. A destination that does not start with `refs/` is not read: yes."""
+    under = f"refs/remotes/{remote}/"
+    pattern = r"^remote\..*\.fetch$"
+    out = _git(cwd, deadline, "config", "-z", "--get-regexp", pattern, ok=(0, 1))
+    for entry in filter(None, out.split(b"\0")):
+        key, _, value = os.fsdecode(entry).partition("\n")  # a key holds no newline
+        if key == f"remote.{remote}.fetch":
+            continue
+        if value.startswith("^") or ":" not in value:  # a negative, or nothing stored
+            continue
+        dst = value.partition(":")[2]  # as written: a blank before it reads as not `refs/`
+        if not dst.startswith("refs/") or dst.startswith(under):
+            return True
+        if "*" in dst and under.startswith(dst.split("*", 1)[0]):
+            return True
+    return False
 
 
 def _git_push_target(cwd: str, deadline: float, current: str) -> tuple[str, str]:
@@ -263,6 +284,8 @@ def _pushed(simple: Simple, cwd: str, deadline: float) -> list[str]:
     if any(name.startswith(f"{remote}/") for name in remotes):
         raise _GitFailed
     _same_place(cwd, deadline, remote)
+    if _others_write_under(cwd, deadline, remote):  # the boundary below trusts those refs
+        raise _GitFailed
     escaped = remote.replace(".", "\\.")
     pattern = rf"^(push\.default|remote\.{escaped}\.(push|mirror))$"
     config = _git(cwd, deadline, "config", "--get-regexp", pattern, ok=(0, 1))

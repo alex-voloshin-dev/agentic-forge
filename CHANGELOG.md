@@ -22,16 +22,21 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   old findings. With `branch.<b>.merge` unset, the remote is now the one git picks (`branch.<b>.pushRemote`,
   `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`), read exactly as written, and it narrows only
   when git's own answer (`for-each-ref` `%(push:remotename)` / `%(push)` with `push.default=current`) names that
-  remote and `refs/remotes/<r>/<branch>`. Every push now also runs whole when a remote name has a blank or `+` in it,
-  the push url (`pushurl`, `pushInsteadOf`) is not the one fetch url, the remote has no configured url (a legacy
-  `.git/remotes` file), or another remote is named `<r>/...`. No such remote, a detached HEAD or any failed read still
-  runs the whole gate.
+  remote and `refs/remotes/<r>/<branch>`. No such remote, a detached HEAD or any failed read still runs the whole gate.
+- **Changed: some pushes that used to narrow now run the whole gate**, on every push path, named remote or not (ADR
+  0101, same amendment). The narrowing compares with the remote-tracking refs, so it now refuses to when they may not
+  describe where the push goes: a push url other than the one fetch url (`remote.<r>.pushurl`, `url.*.pushInsteadOf`,
+  or a second url), a remote with no configured url (a legacy `.git/remotes` file, which carries its own `Push:`
+  lines), another remote whose fetch refspec can write under `refs/remotes/<r>/` (it made a branch from that remote's
+  refs read as already on `<r>`), another remote named `<r>/...`, or any remote name with a blank or `+` in it.
 - **A commit message with a real newline inside its quotes is read** (ADRs 0101 and 0111, amendments of 2026-12-10;
-  field report 026ec13e). `cd <root> && git add x.md && git commit -m "x<newline><newline>Co-Authored-By: y"` kept the
-  start directory and ran its whole gate, since the word pattern both parsers share (`gate_scope._WORD`) refused any
-  newline. A newline inside single or double quotes is now part of the word (still no `$`, backtick or backslash in
-  double quotes), so the line is followed to the root and a simple commit narrows; a newline outside quotes is still a
-  separator and keeps the start directory and the whole gate.
+  field report 026ec13e). The field line, `cd <root> && git add qa/x.md && git commit -q -m "x<newline><newline>Co-Authored-By: y" && git push -q -u origin b`, kept the start directory, a Python
+  subdirectory, and ran its whole gate there, since the word pattern both parsers share (`gate_scope._WORD`) refused
+  any newline. A newline inside single or double quotes is now part of the word (still no `$`, backtick or backslash
+  in double quotes). The field line is now followed to the root, where the root's own gate runs whole: a `cd` line is
+  never narrowed, and neither is a commit `&&` push chain. A multi-line `-m` with no `cd`, a plain `git commit` or
+  `git add … && git commit`, now narrows. A newline outside quotes is still a separator and keeps the start directory
+  and the whole gate.
 
 ## [2026.12.4] - 2026-12-10
 
