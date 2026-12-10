@@ -410,6 +410,11 @@ Codex approved. The last touches:
 - **What was not verified live.** The 10,000-character hook output cap and the meaning of `agent_type` in a
   SessionStart payload are taken from Claude Code's hook documentation as the coordinator relayed them. The
   tests drive the hooks with those payloads.
+- **Observed in the field (2026-12-10, f4ai, report b25ce596).** The cap: on Claude Code 2.1.339, a fleet's
+  own SessionStart hook returned an `additionalContext` of about 11 KB; Claude Code did not show it inline,
+  saved it to a `tool-results/hook-…-SessionStart-…-additionalContext.txt` file and showed a 2 KB preview,
+  while this plugin's role card, a separate hook output in the same SessionStart, stayed inline. The cap is
+  per hook output, as documented. `agent_type` remains unverified live.
 
 ## Amendment (2026-12-07): project-topic board pointers and roles.applies_to
 
