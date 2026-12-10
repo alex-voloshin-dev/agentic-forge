@@ -229,10 +229,25 @@ def _same_place(cwd: str, deadline: float, remote: str) -> None:
         raise _GitFailed
 
 
+def _legacy_remotes(cwd: str, deadline: float) -> bool:
+    """Is there a `.git/remotes/<name>` file? git still fetches by its `Pull:` lines, which no
+    config read and no `git remote` list shows. Any entry, or an unlistable directory: yes."""
+    out = _git(cwd, deadline, "rev-parse", "--git-path", "remotes")
+    path = os.path.join(cwd, os.fsdecode(out.rstrip(b"\n")))
+    try:
+        return os.path.lexists(path) and (not os.path.isdir(path) or bool(os.listdir(path)))
+    except OSError:
+        return True
+
+
 def _others_write_under(cwd: str, deadline: float, remote: str) -> bool:
     """Might another remote's fetch write under `refs/remotes/<remote>/`? Its refs would then count
-    as what ``remote`` has. A destination that does not start with `refs/` is not read: yes."""
-    under = f"refs/remotes/{remote}/"
+    as what ``remote`` has. A destination that does not start with `refs/` is not read: yes. Names
+    compare case-folded: on a case-insensitive file system `refs/remotes/Origin/` is the same
+    directory. A legacy `.git/remotes` file is not read either: yes."""
+    if _legacy_remotes(cwd, deadline):
+        return True
+    under = f"refs/remotes/{remote}/".casefold()
     pattern = r"^remote\..*\.fetch$"
     out = _git(cwd, deadline, "config", "-z", "--get-regexp", pattern, ok=(0, 1))
     for entry in filter(None, out.split(b"\0")):
@@ -241,7 +256,9 @@ def _others_write_under(cwd: str, deadline: float, remote: str) -> bool:
             continue
         if value.startswith("^") or ":" not in value:  # a negative, or nothing stored
             continue
-        dst = value.partition(":")[2]  # as written: a blank before it reads as not `refs/`
+        dst = value.partition(":")[2].casefold()  # as written: a blank first reads as not `refs/`
+        if not dst:  # `src:` stores nothing but FETCH_HEAD
+            continue
         if not dst.startswith("refs/") or dst.startswith(under):
             return True
         if "*" in dst and under.startswith(dst.split("*", 1)[0]):
@@ -281,7 +298,7 @@ def _pushed(simple: Simple, cwd: str, deadline: float) -> list[str]:
     if remote not in remotes or not _REF.fullmatch(remote):
         raise _GitFailed
     # `--remotes=<r>` and `refs/remotes/<r>/...` also take in a remote named `<r>/x`.
-    if any(name.startswith(f"{remote}/") for name in remotes):
+    if any(name.casefold().startswith(f"{remote}/".casefold()) for name in remotes):
         raise _GitFailed
     _same_place(cwd, deadline, remote)
     if _others_write_under(cwd, deadline, remote):  # the boundary below trusts those refs

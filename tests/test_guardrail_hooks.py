@@ -1493,6 +1493,9 @@ def test_another_remotes_fetch_writing_under_this_remote_runs_whole(
         ("+refs/heads/*:refs/remotes/origin", False),  # the ref beside the directory, not in it
         ("^refs/heads/skip", False),  # a negative refspec stores nothing
         ("refs/heads/main", False),  # no destination: FETCH_HEAD only
+        ("refs/heads/main:", False),  # an empty destination: FETCH_HEAD only
+        ("+refs/heads/*:refs/remotes/ORIGIN/up/*", True),  # one directory where case is folded
+        ("+refs/heads/*:refs/remotes/Origin/*", True),
     ],
 )
 def test_which_fetch_destinations_count_as_writing_under_a_remote(
@@ -1503,6 +1506,42 @@ def test_which_fetch_destinations_count_as_writing_under_a_remote(
     cwd, deadline = str(mono.root), time.monotonic() + 5
     assert gate_scope._others_write_under(cwd, deadline, "origin") is writes
     assert not gate_scope._others_write_under(cwd, deadline, "upstream")  # its own: not "another"
+
+
+def test_a_legacy_remotes_file_writing_under_this_remote_runs_whole(mono: Mono) -> None:
+    """`.git/remotes/upstream` with a `Pull:` line into `refs/remotes/origin/up/*`: no config read
+    and no `git remote` list shows it, yet `git fetch upstream` follows it (review round 3, both
+    lenses, reproduced). Any legacy remotes file runs the whole gate."""
+    up = mono.root.parent / "legacy-up.git"
+    mono.git("init", "-q", "--bare", str(up))
+    remotes = Path(mono.git("rev-parse", "--git-path", "remotes").strip())
+    remotes = remotes if remotes.is_absolute() else mono.root / remotes
+    remotes.mkdir(parents=True, exist_ok=True)
+    (remotes / "upstream").write_text(
+        f"URL: {up}\nPull: +refs/heads/*:refs/remotes/origin/up/*\n", encoding="utf-8"
+    )
+    mono.git("switch", "-q", "-c", "u")
+    mono.commit("svc/up_bad.py", _BAD)
+    mono.git("push", "-q", str(up), "HEAD:main")
+    mono.git("switch", "-q", "main")
+    mono.git("branch", "-q", "-D", "u")
+    mono.git("fetch", "-q", "upstream")
+    mono.git("switch", "-q", "--no-track", "-c", "topic", "refs/remotes/origin/up/main")
+    assert mono.git("remote").split() == ["origin"]  # the legacy remote is not listed
+    assert gate_scope._others_write_under(str(mono.root), time.monotonic() + 5, "origin")
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+    _real_push(mono, "git -c push.autoSetupRemote=true push origin topic")
+    landed = mono.git("ls-tree", "-r", "--name-only", "refs/heads/topic", cwd=mono.origin)
+    assert "svc/up_bad.py" in landed.split()
+
+
+def test_a_remote_named_under_another_in_other_case_runs_whole(mono: Mono) -> None:
+    _second_remote(mono, "Origin/x")
+    mono.git("config", "--unset-all", "remote.Origin/x.fetch")  # only the name is left to see
+    assert not gate_scope._others_write_under(str(mono.root), time.monotonic() + 5, "origin")
+    assert mono.hook("git push origin main").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
 
 
 # Every shape here must behave exactly as master: read as uncertain, the old finding blocks even

@@ -361,9 +361,10 @@ with only `-m`, `-a`, `-am`, `-qm`, `--allow-empty`, `--no-verify`, `-q` or `-s`
 `"$(cat <<'EOF' ...)"` or `-F - <<'EOF'`, or `git push`, `git push <remote>`, `git push <remote> HEAD` or `git push <remote> <current
 branch>`, each optionally with `-u`, with `push.default` unset, `simple` or `current`, and no `remote.<remote>.push`. Everything else runs
 the whole gate: `git commit -m x && git push`, `cd x && git commit`, `--amend`, a message with `$(...)` other than that heredoc.
-A message in plain quotes may span lines. A push also runs whole when its push url is not its fetch url (`pushurl`,
-`pushInsteadOf`), or when another remote's fetch can write under `refs/remotes/<remote>/`. To get the narrowing, run those
-as separate calls; a block on one of them says so.
+A message in plain quotes may span lines. To get the narrowing for those shapes, run them as separate calls; a block on
+one of them says so. A push also runs whole when its push url is not its fetch url (`pushurl`, `pushInsteadOf`), when
+another remote's fetch can write under `refs/remotes/<remote>/`, or when the repository has a legacy `.git/remotes` file:
+separate calls do not change that.
 
 Touching a file makes all of its findings count: this is per file, not per line. A narrowed failure is only a reason to look: the
 whole gate then decides, as it always did, and a block shows what the narrowed run found. A block tells the agent to fix the findings
