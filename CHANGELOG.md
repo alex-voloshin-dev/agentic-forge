@@ -23,14 +23,18 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`), read exactly as written, and it narrows only
   when git's own answer (`for-each-ref` `%(push:remotename)` / `%(push)` with `push.default=current`) names that
   remote and `refs/remotes/<r>/<branch>`. No such remote, a detached HEAD or any failed read still runs the whole gate.
-- **Changed: some pushes that used to narrow now run the whole gate**, on every push path, named remote or not (ADR
-  0101, same amendment). The narrowing compares with the remote-tracking refs, so it now refuses to when they may not
-  describe where the push goes: a push url other than the one fetch url (`remote.<r>.pushurl`, `url.*.pushInsteadOf`,
-  or a second url), a remote with no configured url (a legacy `.git/remotes` file, which carries its own `Push:`
-  lines), another remote whose fetch refspec can write under `refs/remotes/<r>/` (it made a branch from that remote's
-  refs read as already on `<r>`), another remote named `<r>/...`, or any remote name with a blank or `+` in it.
+- **Behaviour change: some pushes that used to narrow now run the whole gate**, on every push path, named remote or
+  not (ADR 0101, same amendment). The narrowing compares with the remote-tracking refs, so it now refuses to when they
+  may not describe where the push goes: a push url other than the one fetch url (`remote.<r>.pushurl`,
+  `url.*.pushInsteadOf`, or a second url), a remote with no configured url (a legacy `.git/remotes` file, which
+  carries its own `Push:` lines), another remote whose fetch refspec can write under `refs/remotes/<r>/` (it made a
+  branch from that remote's refs read as already on `<r>`), any legacy `.git/remotes` file (its `Pull:` lines are read
+  by no config query), another remote named `<r>/...`, or any remote name with a blank or `+` in it. Remote names and
+  fetch destinations compare case-folded, as on a case-insensitive file system.
 - **A commit message with a real newline inside its quotes is read** (ADRs 0101 and 0111, amendments of 2026-12-10;
-  field report 026ec13e). The field line, `cd <root> && git add qa/x.md && git commit -q -m "x<newline><newline>Co-Authored-By: y" && git push -q -u origin b`, kept the start directory, a Python
+  field report 026ec13e). The field line,
+  `cd <root> && git add qa/x.md && git commit -q -m "x<newline><newline>Co-Authored-By: y" && git push -q -u origin b`,
+  kept the start directory, a Python
   subdirectory, and ran its whole gate there, since the word pattern both parsers share (`gate_scope._WORD`) refused
   any newline. A newline inside single or double quotes is now part of the word (still no `$`, backtick or backslash
   in double quotes). The field line is now followed to the root, where the root's own gate runs whole: a `cd` line is

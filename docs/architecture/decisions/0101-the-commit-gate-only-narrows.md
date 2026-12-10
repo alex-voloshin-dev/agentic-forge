@@ -278,7 +278,10 @@ may have a destination that could fall under `refs/remotes/<r>/`: one starting w
 `*` is a prefix of it (`refs/remotes/*`, `refs/remotes/orig*`, a mirror's `refs/*`), or one not starting with `refs/`,
 which is not read. With `remote.upstream.fetch=+refs/heads/*:refs/remotes/origin/up/*`, a branch made from
 `origin/up/main` and pushed to `origin` read as nothing new while its bad file landed there. Negative refspecs and
-ones with no destination store nothing and are skipped. A ref written there by hand (`update-ref`, a one-off
+ones with no destination, or an empty one (`src:`), store nothing and are skipped. Destinations and remote names
+compare case-folded, since on a case-insensitive file system `refs/remotes/Origin/` is `origin`'s directory. Any legacy
+`.git/remotes/<name>` file runs the whole gate: git still fetches by its `Pull:` lines, which neither `git config` nor
+`git remote` shows (round 3, both lenses, reproduced). A ref written there by hand (`update-ref`, a one-off
 `git fetch <url> x:refs/remotes/<r>/y`) is not seen: a stated limit, as is a stale tracking ref.
 
 **What still runs whole.** A detached HEAD; two or more remotes with no `origin` and none named by config (git refuses
