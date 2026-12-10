@@ -179,6 +179,25 @@ def _names(cwd: str, deadline: float, *args: str) -> list[str]:
     return [os.fsdecode(name) for name in _git(cwd, deadline, *args).split(b"\0") if name]
 
 
+def _config(cwd: str, deadline: float, key: str) -> str | None:
+    """A config value; None when unset (exit 1, no output). Set but empty is "", not None."""
+    value = _git(cwd, deadline, "config", "--get", key, ok=(0, 1))
+    return value.decode("utf-8", "replace").strip() if value else None
+
+
+def _first_push_remote(cwd: str, deadline: float, current: str, remotes: list[str]) -> str:
+    """The remote a bare `git push` of a branch with no upstream goes to, in git's own order: the
+    branch's pushRemote, remote.pushDefault, the branch's remote, then the only remote, then
+    `origin`. "" when git names none (it refuses that push)."""
+    for key in (f"branch.{current}.pushRemote", "remote.pushDefault", f"branch.{current}.remote"):
+        value = _config(cwd, deadline, key)
+        if value is not None:
+            return value
+    if len(remotes) == 1:
+        return remotes[0]
+    return "origin" if "origin" in remotes else ""
+
+
 def _pushed(simple: Simple, cwd: str, deadline: float) -> list[str]:
     """Files in the commits the push sends that its remote lacks, only when the push can only send
     this branch to the same name there. `log -c` lists a merge's own changes; plain `log` has none.
@@ -188,7 +207,13 @@ def _pushed(simple: Simple, cwd: str, deadline: float) -> list[str]:
         raise _GitFailed
     remotes = _text(cwd, deadline, "remote").split()
     remote = simple.remote
-    if not remote:  # git's own answer, and a failure when there is nowhere to push to
+    # A first push (no upstream) has no `@{push}`. Told by `branch.<current>.merge` being unset,
+    # since git has no upstream without it; a failing `@{push}` cannot tell it, as it fails for an
+    # upstream `simple` refuses to push to as well. A configured upstream keeps git's own answer.
+    first = not remote and _config(cwd, deadline, f"branch.{current}.merge") is None
+    if first:
+        remote = _first_push_remote(cwd, deadline, current, remotes)
+    elif not remote:  # git's own answer, and a failure when there is nowhere to push to
         target = _text(cwd, deadline, "rev-parse", "--symbolic-full-name", "@{push}")
         remote = next((name for name in remotes if target == f"refs/remotes/{name}/{current}"), "")
     if remote not in remotes or not _REF.fullmatch(remote):
@@ -201,7 +226,11 @@ def _pushed(simple: Simple, cwd: str, deadline: float) -> list[str]:
     # What that ref lacks is what lands there, even if some other branch of the remote holds it.
     tracking = f"refs/remotes/{remote}/{current}"
     known = _git(cwd, deadline, "rev-parse", "-q", "--verify", tracking, ok=(0, 1))
-    if known and _text(cwd, deadline, "rev-parse", "--symbolic-full-name", "@{push}") != tracking:
+    # With no upstream, the push goes to the same name (the only defaults left), so `current` is
+    # git's own `@{push}` for it: the remote it picks and where that remote's refspec maps it.
+    same_name = ("-c", "push.default=current") if first else ()
+    push = (*same_name, "rev-parse", "--symbolic-full-name", "@{push}")
+    if known and _text(cwd, deadline, *push) != tracking:
         raise _GitFailed
     against = tracking if known else f"--remotes={remote}"
     log = ("log", "-c", "--no-renames", "--name-only", "--format=", "-z", "HEAD", "--not")

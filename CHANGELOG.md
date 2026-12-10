@@ -7,6 +7,15 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Fixed
+
+- **A first push of a new branch is narrowed again, not gated whole** (ADR 0101, amendment of 2026-12-10; field report
+  49a123b2). A bare `git push` took its remote from `@{push}`, which fails for a branch with no upstream, so the whole
+  gate ran in the session's cwd: docs-only pushes from a worktree left in a Python directory were blocked by its 1,290
+  old findings. With `branch.<b>.merge` unset, the remote is now the one git picks (`branch.<b>.pushRemote`,
+  `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`), and every check after that is unchanged; no
+  such remote, a detached HEAD or any failed read still runs the whole gate.
+
 ## [2026.12.4] - 2026-12-10
 
 ### Fixed

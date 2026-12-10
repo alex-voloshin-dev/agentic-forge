@@ -1161,11 +1161,143 @@ def test_push_default_current_still_narrows(mono: Mono) -> None:
     assert mono.argvs() == [_narrowed("./new.py")]
 
 
-def test_push_on_a_detached_head_or_with_no_upstream_runs_whole(mono: Mono) -> None:
-    mono.git("switch", "-q", "-c", "no-upstream")
-    assert mono.hook("git push").returncode == 2  # git names no remote for it
-    assert mono.argvs() == [WHOLE_RUFF]
+def test_push_on_a_detached_head_runs_whole(mono: Mono) -> None:
     mono.git("switch", "-q", "--detach")
+    assert mono.hook("git push").returncode == 2  # git names no branch for it
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
+def _real_push(mono: Mono, command: str = "git -c push.autoSetupRemote=true push") -> None:
+    subprocess.run(command, shell=True, cwd=mono.root, env=mono.env, check=True,
+                   capture_output=True)
+
+
+def _second_remote(mono: Mono, name: str) -> Path:
+    bare = mono.base / f"{name}.git"
+    mono.git("init", "-q", "--bare", str(bare))
+    mono.git("remote", "add", name, str(bare))
+    return bare
+
+
+def test_a_first_push_with_no_upstream_reads_what_the_remote_lacks(mono: Mono) -> None:
+    """ADR 0101, amended: `@{push}` fails with no upstream, and that ran the whole gate."""
+    mono.git("switch", "-q", "-c", "no-upstream")
+    assert mono.hook("git push").returncode == 0
+    assert mono.ran() == []  # it holds only what `origin` has
+    mono.commit("svc/f_bad.py", _BAD)
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs()[0] == _narrowed("./f_bad.py")
+
+
+def test_field_49a123b2_a_docs_only_first_push_to_a_lone_remote_skips_the_gate(mono: Mono) -> None:
+    """The field case: a new branch, `push.autoSetupRemote`, the one remote not named `origin`, and
+    the session's cwd left in a Python directory full of old findings."""
+    mono.git("remote", "rename", "origin", "up")
+    mono.git("config", "push.autoSetupRemote", "true")
+    mono.git("switch", "-q", "-c", "docs")
+    mono.commit("svc/README.md", "# docs\n")
+    mono.commit("docs/guide.md", "# guide\n")
+    assert "branch.docs." not in mono.git("config", "--list")  # no upstream, no branch remote
+    assert mono.hook("git push").returncode == 0
+    assert mono.ran() == []
+    mono.commit("svc/new.py")
+    assert mono.hook("git push").returncode == 0
+    assert mono.argvs() == [_narrowed("./new.py")]
+    _real_push(mono, "git push")  # and that is where git sends it
+    landed = mono.git("ls-remote", str(mono.origin), "refs/heads/docs").split()
+    assert landed == [mono.git("rev-parse", "HEAD").strip(), "refs/heads/docs"]
+
+
+@pytest.mark.parametrize(
+    ("first", "configs", "goes_to"),
+    [
+        ("origin", [], "origin"),  # two remotes, one of them `origin`
+        ("origin", [("branch.topic.pushRemote", "fork"), ("remote.pushDefault", "origin"),
+                    ("branch.topic.remote", "origin")], "fork"),
+        ("origin", [("branch.topic.pushRemote", "origin"), ("remote.pushDefault", "fork")],
+         "origin"),
+        ("origin", [("remote.pushDefault", "fork"), ("branch.topic.remote", "origin")], "fork"),
+        ("origin", [("branch.topic.remote", "fork")], "fork"),
+        ("up", [("remote.pushDefault", "fork")], "fork"),  # named, so no `origin` is needed
+    ],
+)
+def test_a_first_push_goes_to_the_remote_git_picks(
+    mono: Mono, first: str, configs: list[tuple[str, str]], goes_to: str
+) -> None:
+    """`origin` has `a.py` on `topic`, `fork` only `main`: what is listed tells the remote apart."""
+    if first != "origin":
+        mono.git("remote", "rename", "origin", first)
+    fork = _second_remote(mono, "fork")
+    mono.git("push", "-q", "fork", "main")
+    mono.git("switch", "-q", "-c", "topic")
+    mono.commit("svc/a.py")
+    mono.git("push", "-q", first, "topic")  # no `-u`: still no upstream
+    mono.commit("svc/new.py")
+    for key, value in configs:
+        mono.git("config", key, value)
+    assert mono.hook("git push").returncode == 0
+    news = ["./new.py"] if goes_to == first else ["./a.py", "./new.py"]
+    assert mono.argvs() == [_narrowed(*news)]
+    _real_push(mono)
+    bare = mono.origin if goes_to == first else fork
+    landed = mono.git("ls-remote", str(bare), "refs/heads/topic").split()
+    assert landed == [mono.git("rev-parse", "HEAD").strip(), "refs/heads/topic"]
+
+
+@pytest.mark.parametrize(
+    ("first", "configs"),
+    [
+        ("up", []),  # two remotes, neither `origin`: git names none
+        ("origin", [("branch.topic.pushRemote", "nowhere")]),
+        ("origin", [("remote.pushDefault", "")]),
+        ("origin", [("branch.topic.remote", ".")]),
+        ("origin", [("remote.pushDefault", "fork"), ("remote.fork.push", "refs/heads/*")]),
+        ("origin", [("remote.origin.mirror", "true")]),
+        ("origin", [("push.default", "upstream")]),
+        ("origin", [("push.default", "matching")]),
+    ],
+)
+def test_a_first_push_git_does_not_send_to_one_known_branch_runs_whole(
+    mono: Mono, first: str, configs: list[tuple[str, str]]
+) -> None:
+    if first != "origin":
+        mono.git("remote", "rename", "origin", first)
+    _second_remote(mono, "fork")
+    mono.git("switch", "-q", "-c", "topic")
+    mono.commit("svc/new.py")
+    for key, value in configs:
+        mono.git("config", key, value)
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
+def test_a_first_push_onto_a_same_name_branch_reads_against_its_tracking_ref(mono: Mono) -> None:
+    """`origin/topic` exists, the local branch has no upstream: that ref is what the push is news
+    to, and `--remotes=origin` would hide the commit `origin/wip` already holds."""
+    mono.git("switch", "-q", "-c", "wip")
+    mono.commit("svc/wip_bad.py", _BAD)
+    mono.git("push", "-q", "origin", "wip")
+    mono.git("switch", "-q", "-c", "topic", "main")
+    mono.git("push", "-q", "origin", "topic")
+    mono.git("merge", "-q", "--ff-only", "wip")
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs()[0] == _narrowed("./wip_bad.py")
+
+
+def test_a_first_push_onto_a_tracking_ref_its_refspec_does_not_map_runs_whole(mono: Mono) -> None:
+    """`refs/remotes/origin/topic` is not where git puts `origin`'s `topic`: it says nothing."""
+    mono.git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+    mono.git("switch", "-q", "-c", "topic")
+    mono.git("update-ref", "refs/remotes/origin/topic", "HEAD")
+    mono.commit("svc/new.py")
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
+def test_an_upstream_simple_refuses_is_not_read_as_a_first_push(mono: Mono) -> None:
+    """`@{push}` fails here too, so it cannot be what tells a first push: the upstream is set."""
+    mono.git("switch", "-q", "-c", "topic", "--track", "origin/main")
+    mono.commit("svc/new.py")
     assert mono.hook("git push").returncode == 2
     assert mono.argvs() == [WHOLE_RUFF]
 
