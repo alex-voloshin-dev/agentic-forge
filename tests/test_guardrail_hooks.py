@@ -1302,6 +1302,145 @@ def test_an_upstream_simple_refuses_is_not_read_as_a_first_push(mono: Mono) -> N
     assert mono.argvs() == [WHOLE_RUFF]
 
 
+def test_an_empty_merge_key_takes_the_upstream_path(mono: Mono) -> None:
+    """`branch.<b>.merge` set, even to "", is not a first push: `@{push}` decides, and fails."""
+    mono.git("switch", "-q", "-c", "topic")
+    mono.commit("svc/new.py")
+    mono.git("config", "branch.topic.merge", "")
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "padded_remote"),
+    [
+        ("remote.pushDefault", "origin ", True),
+        ("branch.topic.pushRemote", " origin", True),
+        ("remote.pushDefault", "origin ", False),
+        ("branch.topic.pushRemote", " origin", False),
+    ],
+)
+def test_a_padded_remote_name_is_read_exactly_as_git_reads_it(
+    mono: Mono, key: str, value: str, padded_remote: bool
+) -> None:
+    """git uses the value as written: `origin ` is another remote, or none. Stripped, it was read
+    as `origin`, which already holds the commit, so a bad file pushed elsewhere was skipped."""
+    other = mono.base / "other.git"
+    mono.git("init", "-q", "--bare", str(other))
+    if padded_remote:  # `git remote add` refuses the name; config does not
+        mono.git("config", f"remote.{value}.url", str(other))
+    mono.git("switch", "-q", "-c", "topic")
+    mono.git("config", key, value)
+    mono.commit("svc/new_bad.py", _BAD)
+    mono.git("push", "-q", "origin", "HEAD:elsewhere")  # read against `origin`: "nothing new"
+    cwd, deadline = str(mono.root), time.monotonic() + 5
+    remotes = mono.git("remote").splitlines()
+    assert gate_scope._first_push_remote(cwd, deadline, "topic", remotes) == (value, True)
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+    if padded_remote:  # and git really sends it to the padded remote
+        _real_push(mono)
+        landed = mono.git("ls-remote", str(other), "refs/heads/topic").split()
+        assert landed == [mono.git("rev-parse", "HEAD").strip(), "refs/heads/topic"]
+
+
+def test_a_listed_remote_name_is_never_split_on_blanks(mono: Mono) -> None:
+    """`git remote` prints `origin ` on its own line; split on blanks it read as `origin`."""
+    other = mono.base / "other.git"
+    mono.git("init", "-q", "--bare", str(other))
+    mono.git("config", "remote.origin .url", str(other))
+    assert "origin \n" in mono.git("remote")
+    with pytest.raises(gate_scope._GitFailed):
+        gate_scope._remotes(str(mono.root), time.monotonic() + 5)
+    assert mono.hook("git push").returncode == 2  # even for `origin` itself, up to date
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
+@pytest.mark.parametrize("implicit", ["origin", "up"])
+def test_a_first_push_asks_git_which_remote_even_when_none_is_named(
+    mono: Mono, implicit: str
+) -> None:
+    """git names an implicit remote (the only one, or `origin`) as "" in `%(push:remotename)`; the
+    tracking ref it gives is still that remote's."""
+    if implicit != "origin":
+        mono.git("remote", "rename", "origin", implicit)
+    mono.git("switch", "-q", "-c", "topic")
+    current = gate_scope._git_push_target(str(mono.root), time.monotonic() + 5, "topic")
+    assert current == ("", f"refs/remotes/{implicit}/topic")
+    mono.git("config", "remote.pushDefault", implicit)
+    current = gate_scope._git_push_target(str(mono.root), time.monotonic() + 5, "topic")
+    assert current == (implicit, f"refs/remotes/{implicit}/topic")
+
+
+def test_a_first_push_its_refspec_does_not_map_runs_whole_with_no_tracking_ref(mono: Mono) -> None:
+    """git has no tracking ref for `topic` at all, so `--remotes=origin` would be a guess."""
+    mono.git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+    mono.git("switch", "-q", "-c", "topic")
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
+@pytest.mark.parametrize(
+    ("setup", "command"),
+    [
+        ("pushurl", "git push"),
+        ("pushurl", "git push origin main"),
+        ("pushInsteadOf", "git push"),
+        ("pushInsteadOf", "git push origin"),
+    ],
+)
+def test_a_push_url_other_than_the_fetch_url_runs_whole(
+    mono: Mono, setup: str, command: str
+) -> None:
+    """The tracking refs describe the fetch url; the push goes to the push url."""
+    other = _second_remote(mono, "fork")
+    mono.git("remote", "remove", "fork")
+    if setup == "pushurl":
+        mono.git("config", "remote.origin.pushurl", str(other))
+    else:
+        mono.git("config", f"url.{other}.pushInsteadOf", str(mono.origin))
+    mono.commit("svc/new.py")
+    assert mono.hook(command).returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+    _real_push(mono, command)
+    landed = mono.git("ls-remote", str(other), "refs/heads/main").split()
+    assert landed == [mono.git("rev-parse", "HEAD").strip(), "refs/heads/main"]
+
+
+def test_a_remote_with_no_configured_url_runs_whole(mono: Mono) -> None:
+    """A legacy `.git/remotes/<r>` file supplies the url, and its own `Push:` lines, for a config
+    remote with none: this push lands on `other`, whatever `push.default` says."""
+    legacy = mono.base / "legacy.git"
+    mono.git("init", "-q", "--bare", str(legacy))
+    (mono.root / ".git" / "remotes").mkdir()
+    (mono.root / ".git" / "remotes" / "legacy").write_text(
+        f"URL: {legacy}\nPush: refs/heads/topic:refs/heads/other\n"
+    )
+    mono.git("config", "remote.legacy.fetch", "+refs/heads/*:refs/remotes/legacy/*")
+    mono.git("push", "-q", "legacy", "main")
+    mono.git("fetch", "-q", "legacy")  # `legacy/main` holds all but the new commit
+    mono.git("config", "remote.pushDefault", "legacy")
+    with pytest.raises(gate_scope._GitFailed):  # on its own, whatever else would refuse it
+        gate_scope._same_place(str(mono.root), time.monotonic() + 5, "legacy")
+    mono.git("switch", "-q", "-c", "topic")
+    mono.commit("svc/new.py")
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+    _real_push(mono)
+    landed = mono.git("ls-remote", str(legacy)).split()[1::2]
+    assert landed == ["refs/heads/main", "refs/heads/other"]
+
+
+def test_a_remote_named_under_another_runs_whole(mono: Mono) -> None:
+    """`--remotes=origin` also reads `refs/remotes/origin/x/...`, which is the remote `origin/x`."""
+    _second_remote(mono, "origin/x")
+    mono.git("switch", "-q", "-c", "topic")
+    assert mono.hook("git push").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+    assert mono.hook("git push -u origin topic").returncode == 2
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
 # Every shape here must behave exactly as master: read as uncertain, the old finding blocks even
 # though nothing is staged, where a narrowed read of the same state would have skipped the gate.
 UNCERTAIN = [
@@ -1313,7 +1452,6 @@ UNCERTAIN = [
     'git commit -m "`date`"',
     'git commit -m "$X"',
     'git commit -m "a\\"b"',
-    'git commit -m "line one\nline two"',
     "git commit -m x; echo done",
     "git commit -m x | cat",
     "git commit -m x > out.txt",
@@ -1384,7 +1522,6 @@ UNCERTAIN = [
     "git commit -m \"$(cat <<'EOF'\nbody\nEOF\nrm -rf x\nEOF\n)\"",
     "git commit -m \"$(cat <<'EOF'\nbody\nEOF\n)\" --no-verify; rm x",
     "git add 'a b' && git commit -m \"$(cat <<'EOF'\nbody\nEOF\n)\"",
-    "git commit -m 'x -m \"$(cat <<'E'\nbody\nE\n)\"'",
     "git commit -F- <<'EOF'\nbody\nEOF\n",
 ]
 # Not a trigger on master either, so nothing runs: subshells among them.
@@ -1439,6 +1576,12 @@ SIMPLE = [
     "git push -u origin main",
     "git push -u origin feature/x.y",
     "git push origin HEAD",
+    # A newline inside quotes is part of the message (field report 026ec13e):
+    'git commit -m "line one\nline two"',
+    "git commit -q -m 'x\n\nCo-Authored-By: y <y@example.invalid>'",
+    "git add x.py && git commit -q -m \"fix(x): y\n\nCo-Authored-By: y <y@example.invalid>\"",
+    # Quoted, so a literal: `x -m "$(cat <<E` + newline + `body`... is the message, nothing runs.
+    "git commit -m 'x -m \"$(cat <<'E'\nbody\nE\n)\"'",
 ]
 
 
@@ -2566,6 +2709,89 @@ def test_field_repro_a_root_commit_from_a_failing_package_runs_the_roots_gate(
     )
 
 
+# Field report 026ec13e: a real newline inside the quoted message, after a `cd` to the root.
+MULTI_LINE_COMMIT = (
+    "cd {root} && git add docs/x.md && git commit -q -m \"docs: x\n\n"
+    "Co-Authored-By: t <t@example.invalid>\""
+)
+
+
+@pytest.mark.parametrize("python", _HOOK_PYTHONS)
+def test_field_026ec13e_a_multi_line_message_after_a_cd_is_followed(
+    mono: Mono, python: str
+) -> None:
+    """The newline is the message's own, so the line is followed to the root and the root's gate
+    runs there; before, the start directory's whole ruff ran and its old finding blocked."""
+    root_run = _gated_root(mono)
+    mono.write("docs/x.md", "x\n")
+    command = MULTI_LINE_COMMIT.format(root=mono.root)
+    assert guardrails.commit_dir(command, str(mono.root / "svc")) == str(mono.root)
+    done = _hook_as(mono, python, command)
+    assert done.returncode == 0, done.stderr
+    assert mono.ran() == [root_run]  # a `cd` line is never narrowed: the root's gate, whole
+    subprocess.run(["bash", "-c", command], cwd=mono.root / "svc", env=mono.env, check=True,
+                   capture_output=True)
+    message = mono.git("log", "-1", "--format=%B").strip()
+    assert message == "docs: x\n\nCo-Authored-By: t <t@example.invalid>"
+
+
+@pytest.mark.parametrize("python", _HOOK_PYTHONS)
+def test_a_multi_line_message_narrows_where_it_is_simple(mono: Mono, python: str) -> None:
+    mono.write("svc/new.py")
+    done = _hook_as(mono, python, "git add new.py && git commit -m 'x\n\nbody'")
+    assert done.returncode == 0, done.stderr
+    assert mono.argvs() == [_narrowed("./new.py")]
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "git add docs/x.md\ngit commit -m x",  # a newline outside quotes separates commands
+        "git add docs/x.md && git commit -m 'x\ny'\nrm -f FAIL",
+        "git commit -m \"$(printf 'a\nb')\"",
+        "git commit -m \"a\n$(date)\"",
+        "git commit -m \"a\n`date`\"",
+        "git commit -m \"a\\\nb\"",
+    ],
+)
+def test_a_newline_outside_quotes_or_with_expansion_keeps_the_start_directory(
+    mono: Mono, tail: str
+) -> None:
+    mono.write("docs/x.md", "x\n")
+    command = f"cd {mono.root} && {tail}"
+    assert guardrails.commit_dir(command, str(mono.root / "svc")) == str(mono.root / "svc")
+    assert gate_scope.parse_simple(tail) is None
+    done = mono.hook(command)
+    assert done.returncode == 2, done.stderr  # the start directory's whole gate, as before
+    assert mono.argvs() == [WHOLE_RUFF]
+
+
+def test_a_multi_line_message_is_one_word_in_every_shell(tmp_path: Path) -> None:
+    """What the matcher reads as one quoted word, each shell passes as that one argument."""
+    record = tmp_path / "argv.json"
+    (tmp_path / "bin").mkdir()
+    tool = tmp_path / "bin" / "git"
+    tool.write_text(
+        f"#!{sys.executable}\nimport json, sys\n"
+        f"open({str(record)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+    )
+    tool.chmod(0o755)
+    env = {"PATH": f"{tool.parent}{os.pathsep}/usr/bin:/bin", "HOME": str(tmp_path)}
+    shells = [shell for shell in map(shutil.which, ("zsh", "bash", "dash")) if shell]
+    assert shells
+    multi = [c for c in SIMPLE if "\n" in c and "<<" not in c]
+    assert len(multi) == 3
+    for command in multi:
+        words = shlex.split(command)
+        cut = words.index("&&") if "&&" in words else len(words)
+        expected = [words[1:cut], *([words[cut + 2 :]] if cut < len(words) else [])]
+        for shell in shells:
+            record.unlink(missing_ok=True)
+            subprocess.run([shell, "-c", command], env=env, cwd=tmp_path, check=True)
+            got = [json.loads(line) for line in record.read_text().splitlines()]
+            assert got == expected, (shell, command)
+
+
 @pytest.mark.parametrize("python", _HOOK_PYTHONS)
 def test_a_moved_block_names_the_moved_directory_and_reads_its_settings(
     mono: Mono, python: str
@@ -2652,7 +2878,7 @@ def test_every_shell_passes_the_words_the_matcher_read(tmp_path: Path) -> None:
     shells = [shell for shell in map(shutil.which, ("zsh", "bash", "dash")) if shell]
     assert shells
     for command in SIMPLE:
-        if "<<" in command:  # the matcher's stand-in for a heredoc is not a word the shell passes
+        if "<<" in command or "\n" in command:  # a heredoc's stand-in; the log is line-based
             continue
         words = shlex.split(command)
         cut = words.index("&&") if "&&" in words else len(words)

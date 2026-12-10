@@ -47,8 +47,9 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   **allowlist of the whole line**. Every segment is joined by `&&` and is either a plain
   `cd <dir>`/`pushd <dir>` (one literal argument, no prefix, no option) or a plain
   `git [-C <dir>]… add|commit|push …` (bare `git`, no prefix or wrapper, no other global option).
-  Words are safe characters and plain quotes, plus a balanced `-m "$(cat <<'EOF' … EOF\n)"`
-  message read as one word, so `cd .. && git commit -m "$(cat <<'EOF' …)" && git push` is followed.
+  Words are safe characters and plain quotes (a newline inside quotes is part of the word, so a
+  multi-line `-m "…"` is one word; outside quotes it is a separator), plus a balanced
+  `-m "$(cat <<'EOF' … EOF\n)"` message read as one word, so `cd .. && git commit -m "$(cat <<'EOF' …)" && git push` is followed.
   `cd` is logical, as the shell's; each step must exist, and with `CDPATH` set only `/…`, `.`,
   `..`, `./…` and `../…` are followed. `-C` is physical, as git resolves it, and each step must
   exist. All commits/pushes must land in one directory. Anything else keeps the start directory:
@@ -131,7 +132,10 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   can only send this branch to its own name, the files in commits that its tracking ref lacks, or
   `--not --remotes=<r>` where there is no such ref, merge diffs included. A bare `git push` takes its
   remote from `@{push}`, or, for a first push (no `branch.<b>.merge`), as git picks it:
-  `branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`. An empty set skips any
+  `branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`,
+  and git's own `for-each-ref` `%(push:remotename)`/`%(push)` must agree. Any push runs whole when
+  a remote name has a blank or `+`, the push url is not the one fetch url, the remote has no
+  configured url, or another remote is named `<r>/…`. An empty set skips any
   gate, so an empty commit passes. `ruff check .` becomes `ruff check ./a.py …` over the lintable
   changed files under `cwd`, and is skipped when there are none, so old findings in other files do
   not block. It stays whole when the commit touches a ruff config, a user-level ruff config exists,

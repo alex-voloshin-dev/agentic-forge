@@ -40,8 +40,10 @@ _READ_BUDGET = 5.0  # seconds for ALL the git reads: with the gate's 110 it fits
 _MAX_ARGV = 100_000  # characters of filenames; past this the OS may refuse the argv: run it whole
 
 # One word: safe characters, or a quoted part whose content the shell cannot act on. No glob, tilde,
-# brace or variable, and in double quotes no `$`, backtick or backslash either.
-_WORD = r"""(?:[\w./@%+=:,-]|'[^'\n]*'|"[^"$`\\\n]*")+"""
+# brace or variable, and in double quotes no `$`, backtick or backslash either. A newline inside
+# quotes is the message's own (a multi-line `-m "..."`); outside quotes it is a separator, and
+# `_SHAPE` and `guardrails._plain_segments` allow only blanks between words.
+_WORD = r"""(?:[\w./@%+=:,-]|'[^']*'|"[^"$`\\]*")+"""
 _SHAPE = re.compile(rf"[ \t]*(?:{_WORD}|&&)(?:[ \t]+(?:{_WORD}|&&))*[ \t]*")
 # A message from a heredoc, as the very end of the command, with nothing quoted before it, the
 # delimiter quoted so the body is not expanded, and the FIRST line equal to it closing the body.
@@ -180,22 +182,61 @@ def _names(cwd: str, deadline: float, *args: str) -> list[str]:
 
 
 def _config(cwd: str, deadline: float, key: str) -> str | None:
-    """A config value; None when unset (exit 1, no output). Set but empty is "", not None."""
+    """A config value exactly as git uses it, only the newline `--get` ends it with taken off; None
+    when unset (exit 1, no output). Set but empty is "", not None."""
     value = _git(cwd, deadline, "config", "--get", key, ok=(0, 1))
-    return value.decode("utf-8", "replace").strip() if value else None
+    if not value:
+        return None
+    if not value.endswith(b"\n"):
+        raise _GitFailed
+    return value[:-1].decode("utf-8", "replace")
 
 
-def _first_push_remote(cwd: str, deadline: float, current: str, remotes: list[str]) -> str:
+def _remotes(cwd: str, deadline: float) -> list[str]:
+    """`git remote`, one name per line as git prints it. A name the matcher's shape refuses (a
+    space, a `+`) could be misread anywhere it is compared, so any such name fails the read."""
+    names = _git(cwd, deadline, "remote").decode("utf-8", "replace").splitlines()
+    if not all(_REF.fullmatch(name) for name in names):
+        raise _GitFailed
+    return names
+
+
+def _first_push_remote(
+    cwd: str, deadline: float, current: str, remotes: list[str]
+) -> tuple[str, bool]:
     """The remote a bare `git push` of a branch with no upstream goes to, in git's own order: the
     branch's pushRemote, remote.pushDefault, the branch's remote, then the only remote, then
-    `origin`. "" when git names none (it refuses that push)."""
+    `origin`; and whether a key named it. "" when git names none (it refuses that push)."""
     for key in (f"branch.{current}.pushRemote", "remote.pushDefault", f"branch.{current}.remote"):
         value = _config(cwd, deadline, key)
         if value is not None:
-            return value
+            return value, True
     if len(remotes) == 1:
-        return remotes[0]
-    return "origin" if "origin" in remotes else ""
+        return remotes[0], False
+    return ("origin" if "origin" in remotes else ""), False
+
+
+def _same_place(cwd: str, deadline: float, remote: str) -> None:
+    """The push goes where the fetched refs come from: one configured url (a legacy
+    `.git/remotes/<r>` file, read when there is none, can carry its own `Push:` lines), and the push
+    url, after `pushurl` and `pushInsteadOf`, the same one. Otherwise :class:`_GitFailed`."""
+    if not _config(cwd, deadline, f"remote.{remote}.url"):
+        raise _GitFailed
+    fetch = _git(cwd, deadline, "remote", "get-url", "--all", remote).splitlines()
+    push = _git(cwd, deadline, "remote", "get-url", "--push", "--all", remote).splitlines()
+    if len(fetch) != 1 or push != fetch:
+        raise _GitFailed
+
+
+def _git_push_target(cwd: str, deadline: float, current: str) -> tuple[str, str]:
+    """git's own answer for a same-name push of ``current``: ``(%(push:remotename), %(push))``.
+    The name is "" when git took the remote implicitly (the only one, or `origin`)."""
+    each = ("for-each-ref", "--format=%(push:remotename)%00%(push)", f"refs/heads/{current}")
+    out = _git(cwd, deadline, "-c", "push.default=current", *each)
+    fields = out[:-1].split(b"\0") if out.endswith(b"\n") and out.count(b"\n") == 1 else []
+    if len(fields) != 2:
+        raise _GitFailed
+    return fields[0].decode("utf-8", "replace"), fields[1].decode("utf-8", "replace")
 
 
 def _pushed(simple: Simple, cwd: str, deadline: float) -> list[str]:
@@ -205,19 +246,23 @@ def _pushed(simple: Simple, cwd: str, deadline: float) -> list[str]:
     current = _text(cwd, deadline, "symbolic-ref", "-q", "HEAD")[len("refs/heads/") :]
     if simple.branch not in ("", "HEAD", current):
         raise _GitFailed
-    remotes = _text(cwd, deadline, "remote").split()
-    remote = simple.remote
+    remotes = _remotes(cwd, deadline)
+    remote, named = simple.remote, False
     # A first push (no upstream) has no `@{push}`. Told by `branch.<current>.merge` being unset,
     # since git has no upstream without it; a failing `@{push}` cannot tell it, as it fails for an
     # upstream `simple` refuses to push to as well. A configured upstream keeps git's own answer.
     first = not remote and _config(cwd, deadline, f"branch.{current}.merge") is None
     if first:
-        remote = _first_push_remote(cwd, deadline, current, remotes)
+        remote, named = _first_push_remote(cwd, deadline, current, remotes)
     elif not remote:  # git's own answer, and a failure when there is nowhere to push to
         target = _text(cwd, deadline, "rev-parse", "--symbolic-full-name", "@{push}")
         remote = next((name for name in remotes if target == f"refs/remotes/{name}/{current}"), "")
     if remote not in remotes or not _REF.fullmatch(remote):
         raise _GitFailed
+    # `--remotes=<r>` and `refs/remotes/<r>/...` also take in a remote named `<r>/x`.
+    if any(name.startswith(f"{remote}/") for name in remotes):
+        raise _GitFailed
+    _same_place(cwd, deadline, remote)
     escaped = remote.replace(".", "\\.")
     pattern = rf"^(push\.default|remote\.{escaped}\.(push|mirror))$"
     config = _git(cwd, deadline, "config", "--get-regexp", pattern, ok=(0, 1))
@@ -226,11 +271,13 @@ def _pushed(simple: Simple, cwd: str, deadline: float) -> list[str]:
     # What that ref lacks is what lands there, even if some other branch of the remote holds it.
     tracking = f"refs/remotes/{remote}/{current}"
     known = _git(cwd, deadline, "rev-parse", "-q", "--verify", tracking, ok=(0, 1))
-    # With no upstream, the push goes to the same name (the only defaults left), so `current` is
-    # git's own `@{push}` for it: the remote it picks and where that remote's refspec maps it.
-    same_name = ("-c", "push.default=current") if first else ()
-    push = (*same_name, "rev-parse", "--symbolic-full-name", "@{push}")
-    if known and _text(cwd, deadline, *push) != tracking:
+    if first:
+        # With no upstream the push goes to the same name (the only defaults left), so git's own
+        # answer for `current` must be this remote, by name when a key named it, and this tracking
+        # ref, whether or not it exists yet: a read that disagrees with git is never narrowed.
+        if _git_push_target(cwd, deadline, current) != ((remote if named else ""), tracking):
+            raise _GitFailed
+    elif known and _text(cwd, deadline, "rev-parse", "--symbolic-full-name", "@{push}") != tracking:
         raise _GitFailed
     against = tracking if known else f"--remotes={remote}"
     log = ("log", "-c", "--no-renames", "--name-only", "--format=", "-z", "HEAD", "--not")
