@@ -373,7 +373,10 @@ test pins the namespace to the manifest's `name`. A call with no `agent_type`, o
 allowed with no output, and so is the plugin's own other roles' (the script exits on any
 `agent_type` that is not a held role). It loads only `json` and `sys` before that exit, so the hook
 costs the main session one Python start and a JSON parse per call: 26 to 30 ms median, about 20 ms
-of it the interpreter's start, measured on WSL2 with CPython 3.12 (ADR 0106).
+of it the interpreter's start, measured on WSL2 with CPython 3.12 (ADR 0106). A held role's
+`SubagentHandback` call, the one way a background subagent's report reaches its caller, is let
+through before any import, by the script and by `role_scope.decide` (`REPLY_TOOLS`; ADR 0106,
+amendment of 2026-12-10).
 
 **The allowlists.** Taken from each role's own `tools:` line (a test keeps the two equal):
 
