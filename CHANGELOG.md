@@ -20,8 +20,18 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   49a123b2). A bare `git push` took its remote from `@{push}`, which fails for a branch with no upstream, so the whole
   gate ran in the session's cwd: docs-only pushes from a worktree left in a Python directory were blocked by its 1,290
   old findings. With `branch.<b>.merge` unset, the remote is now the one git picks (`branch.<b>.pushRemote`,
-  `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`), and every check after that is unchanged; no
-  such remote, a detached HEAD or any failed read still runs the whole gate.
+  `remote.pushDefault`, `branch.<b>.remote`, the only remote, `origin`), read exactly as written, and it narrows only
+  when git's own answer (`for-each-ref` `%(push:remotename)` / `%(push)` with `push.default=current`) names that
+  remote and `refs/remotes/<r>/<branch>`. Every push now also runs whole when a remote name has a blank or `+` in it,
+  the push url (`pushurl`, `pushInsteadOf`) is not the one fetch url, the remote has no configured url (a legacy
+  `.git/remotes` file), or another remote is named `<r>/...`. No such remote, a detached HEAD or any failed read still
+  runs the whole gate.
+- **A commit message with a real newline inside its quotes is read** (ADRs 0101 and 0111, amendments of 2026-12-10;
+  field report 026ec13e). `cd <root> && git add x.md && git commit -m "x<newline><newline>Co-Authored-By: y"` kept the
+  start directory and ran its whole gate, since the word pattern both parsers share (`gate_scope._WORD`) refused any
+  newline. A newline inside single or double quotes is now part of the word (still no `$`, backtick or backslash in
+  double quotes), so the line is followed to the root and a simple commit narrows; a newline outside quotes is still a
+  separator and keeps the start directory and the whole gate.
 
 ## [2026.12.4] - 2026-12-10
 

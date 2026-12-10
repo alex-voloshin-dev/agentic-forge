@@ -11,7 +11,7 @@ Amends [0019](0019-l4-guardrails.md) (what the test-gate runs on). Closes part o
 
 > **Amended 2026-11-24 by [ADR 0115](0115-the-commit-gate-trusts-no-tracked-tool.md):** the hook no longer takes the gate's program from, or puts on its `PATH`, a project-local tool directory git tracks anything in (or that git could not be asked about); a package-script gate is not run when a `node_modules/.bin` npm would add is such a directory; the gate gets no credential-named environment variables and runs its program by absolute path. The project's declared checks still run. This closes the `.venv/bin/ruff` limit below for what the hook resolves.
 
-> **Amended 2026-12-10 (below):** a bare `git push` of a branch with no upstream (a first push) takes its remote the way git does, instead of running whole because `@{push}` fails.
+> **Amended 2026-12-10 (below):** a bare `git push` of a branch with no upstream (a first push) takes its remote the way git does, instead of running whole because `@{push}` fails, and git must agree; every push runs whole on a padded remote name, a push url other than the fetch url, or a remote with no configured url. A newline inside quotes is part of a word.
 
 ## Context
 
@@ -252,26 +252,52 @@ worktree's cwd had been left in a Python directory, and docs-only pushes were bl
 the remote git itself would push to, in git's order (checked with real `git push` on git 2.43):
 `branch.<current>.pushRemote`, then `remote.pushDefault`, then `branch.<current>.remote`, then the only configured remote
 if there is exactly one, whatever its name, else `origin` if it exists. Each key is read with `git config --get` through
-the same hardened reads under the same deadline; exit 1 is unset, and a key set to an empty value counts as set. From
-there everything is as before, applied to that remote: it must be in `git remote` and match the remote-name shape; the
-branch argument is absent; `push.default` must be unset, `simple` or `current` and `remote.<r>.push` / `remote.<r>.mirror`
-unset; what the remote has is `refs/remotes/<r>/<current>` when it exists, else `--remotes=<r>`. Where that tracking ref
-exists (the remote already holds a branch of this name), the check that `@{push}` equals it stays, asked as
-`git -c push.default=current rev-parse --symbolic-full-name @{push}`: with no upstream the push can only go to the same
-name, and that is git's own answer for it, the remote it picks and where its fetch refspec puts that branch.
+the same hardened reads under the same deadline; exit 1 is unset, a key set to an empty value counts as set, and the
+value is taken exactly as git uses it, only the closing newline removed: `" origin"` is not `origin`. Then git is asked
+for its own answer: `git -c push.default=current for-each-ref --format=%(push:remotename)%00%(push)
+refs/heads/<current>`. With no upstream the push can only go to the same name, so this is where it goes, and it answers
+even before the tracking ref exists. `%(push)` must be `refs/remotes/<r>/<current>`, and `%(push:remotename)` must be
+`<r>` when a key named it, or empty when git took it implicitly (the only remote, or `origin`; that is what git 2.43
+prints then). Any difference runs whole. The rest is as before, applied to that remote: the `push.default` and
+`remote.<r>.push` / `mirror` check, and the tracking ref as the boundary when it exists, else `--remotes=<r>`.
 
 **Why `branch.<b>.merge`, not a failing `@{push}`.** git has no upstream without that key, so its being unset never takes a
 configured upstream for a first push. A failing `@{push}` would: it also fails for an upstream of another name, which
-`push.default=simple` refuses to push to, and that branch must keep running whole. A branch with an upstream keeps the
-old path unchanged: `@{push}`, and the tracking ref must equal it.
+`push.default=simple` refuses to push to, and that branch must keep running whole. A key set to "" is set: the upstream
+path, where `@{push}` fails, so whole. A branch with an upstream keeps the old path: `@{push}`, and the tracking ref must
+equal it.
+
+**For every push, named or not** (review round 2). `git remote` is read one name per line, and any name the remote-name
+shape refuses (a blank, a `+`) runs whole: split on blanks, a remote named `origin ` read as `origin`. The remote must
+have a configured `remote.<r>.url`: with none, git reads a legacy `.git/remotes/<r>` file, whose `Push:` lines no config
+check sees. `git remote get-url --all` and `get-url --push --all` must each give the same single url: a `pushurl`, a
+`pushInsteadOf` or a second url sends the push somewhere the tracking refs do not describe. And no other remote may be
+named `<r>/...`, since `--remotes=<r>` and `refs/remotes/<r>/...` would read its refs as `<r>`'s.
 
 **What still runs whole.** A detached HEAD; two or more remotes with no `origin` and none named by config (git refuses
 the push: "No configured push destination"); a configured remote that is not in `git remote` (a URL, a path, `.`, an
-empty value); any `push.default` other than unset, `simple` or `current`, or a `remote.<r>.push` / `mirror` on the
-resolved remote; a tracking ref that git's own `@{push}` for a same-name push does not name (a fetch refspec that does
-not map the branch there); and any read that fails.
+empty value, a padded name); any `push.default` other than unset, `simple` or `current`, or a `remote.<r>.push` /
+`mirror` on the resolved remote; a git answer that names another remote or another tracking ref (a fetch refspec that
+does not map the branch there, with or without the ref); the url cases above; and any read that fails.
 
-**Why it is safe.** It names the remote git pushes to, by git's own rules and keys, and changes nothing after that: the
-same config checks, the same boundary, the same fallback. Under `push.default=simple` without `push.autoSetupRemote`,
-git refuses a first push to the remote it fetches from; the gate's answer for that push does not matter, since nothing
-lands. Tests pin each step of the order against a real `git push`, the field case, and each whole-gate case above.
+**Why it is safe.** It names the remote git pushes to, by git's own rules and keys, and then asks git whether it agrees;
+the checks after it only add reasons to run whole. Under `push.default=simple` without `push.autoSetupRemote`, git
+refuses a first push to the remote it fetches from; the gate's answer for that push does not matter, since nothing
+lands. Tests pin each step of the order against a real `git push`, the field case, and each whole-gate case above, and
+each new check fails its own test when removed.
+
+## Amendment (2026-12-10): a newline inside quotes
+
+**The problem** (field report 026ec13e). A commit message written with a real newline inside its double quotes,
+`cd <root> && git add qa/x.md && git commit -q -m "x<newline><newline>Co-Authored-By: y"`, matched neither parser:
+`gate_scope._WORD` refused a newline anywhere, quoted or not, so `parse_simple` refused the command and
+`guardrails._plain_segments` (ADR 0111) refused the line. The start directory, a Python subdirectory the session had
+left, kept its whole gate and blocked a docs commit at the root.
+
+**Decision.** A newline inside a single- or double-quoted part is part of the word. Inside double quotes `$`, a backtick
+and a backslash are still refused, so nothing in the quoted text is expanded and the word is exactly what the shell
+passes (checked with bash, zsh and dash). A newline outside quotes is a command separator and is still refused by
+both: `_SHAPE` and `_plain_segments` allow only blanks and `&&` between words. The heredoc shapes are unchanged. So
+`git commit -m 'x<newline>y'` from a package narrows, and the field line is followed to the root (a `cd` line is
+never narrowed, so the root's own gate runs there, whole). The "multi-line message in plain quotes" shape under Limits
+is no longer one that runs whole; `-m "$(...)"` with a newline still is.
