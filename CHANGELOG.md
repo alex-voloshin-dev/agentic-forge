@@ -7,6 +7,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+## [2026.12.4] - 2026-12-10
+
 ### Fixed
 
 - **A `review.md` finding may leave `location` out** (ADR 0110, closing the limit its 2026-11-28 amendment left for
