@@ -1175,7 +1175,10 @@ def _real_push(mono: Mono, command: str = "git -c push.autoSetupRemote=true push
 def _second_remote(mono: Mono, name: str) -> Path:
     bare = mono.base / f"{name}.git"
     mono.git("init", "-q", "--bare", str(bare))
-    mono.git("remote", "add", name, str(bare))
+    # Written as `git remote add` writes it: newer git (2.56) refuses to add a name such as
+    # `origin/x` beside `origin`, but still reads one that is already in the config.
+    mono.git("config", f"remote.{name}.url", str(bare))
+    mono.git("config", f"remote.{name}.fetch", f"+refs/heads/*:refs/remotes/{name}/*")
     return bare
 
 
