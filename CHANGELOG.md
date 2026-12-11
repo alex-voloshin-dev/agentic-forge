@@ -7,6 +7,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+## [2026.12.5] - 2026-12-11
+
 ### Fixed
 
 - **The read-only roles can hand their report back again** (ADR 0106, amendment of 2026-12-10). Claude Code now
@@ -34,8 +36,7 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 - **A commit message with a real newline inside its quotes is read** (ADRs 0101 and 0111, amendments of 2026-12-10;
   field report 026ec13e). The field line,
   `cd <root> && git add qa/x.md && git commit -q -m "x<newline><newline>Co-Authored-By: y" && git push -q -u origin b`,
-  kept the start directory, a Python
-  subdirectory, and ran its whole gate there, since the word pattern both parsers share (`gate_scope._WORD`) refused
+  kept the start directory, a Python subdirectory, and ran its whole gate there, since the word pattern both parsers share (`gate_scope._WORD`) refused
   any newline. A newline inside single or double quotes is now part of the word (still no `$`, backtick or backslash
   in double quotes). The field line is now followed to the root, where the root's own gate runs whole: a `cd` line is
   never narrowed, and neither is a commit `&&` push chain. A multi-line `-m` with no `cd`, a plain `git commit` or
