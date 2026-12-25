@@ -1,6 +1,6 @@
 # ADR 0118 — Role profiles for long-lived role sessions
 
-Status: Accepted (implemented; Tier-1b with a role not yet run)
+Status: Accepted (implemented; Tier-1b with a role run 2026-12-25)
 Date: 2026-12-05
 
 ## Context
@@ -742,5 +742,11 @@ as before, so the existing floors keep their meaning, and a hit made only in a s
 per-skill and pooled lines name a role run's rate `main-thread activation` and, when a subagent's call
 makes the counts differ, show both (`main thread N, anywhere M`). For the fixture coordinator card
 (`main_thread_skills: false`) a low main-thread rate is the narrowing working, and `anywhere` shows whether
-the delegated subagent still reached the skill. The status line keeps "Tier-1b with a role not yet run":
-this amendment changes the scorer, and the run has still not been made.
+the delegated subagent still reached the skill.
+
+**First run (2026-12-25, Claude Code 2.1.358, Opus 5.5, the coordinator card, all 16 on-listing skills, fresh
+fixture repository per prompt).** Main thread 0 of 80 prompts: the session ran no skill itself. Anywhere 66 of 80
+(82.5 %): it delegated, and the subagent reached the matching skill. So the narrowing holds as written, and
+delegating mostly keeps the routing. The 14 prompts with no call anywhere: `product` 5 of 5 (its subagent never
+reached the skill), `architecture` and `plan` 2 each, `develop`, `marketing`, `qa-test-strategy`, `research` and
+`ux-design` 1 each. `product` through a delegate is the one to watch.

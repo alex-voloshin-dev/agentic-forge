@@ -40,8 +40,9 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   only inside a subagent is scored on what the main thread did: a miss, printed as `in-subagent` and not asked
   why, or collided when the main thread made a bare call on a built-in's name; the per-skill and pooled lines
   say `main-thread activation` and show `main thread N, anywhere M` when the two differ. With no role the scoring
-  is unchanged (a call anywhere is a hit), so the 0.80 floor keeps its meaning. The role run itself has not been
-  made yet.
+  is unchanged (a call anywhere is a hit), so the 0.80 floor keeps its meaning. First role run, 2026-12-25, with
+  the coordinator card (`main_thread_skills: false`): main thread 0 of 80, anywhere 66 of 80 (`product` 0 of 5
+  through a delegate); ADR 0118's status now says Tier-1b with a role was run.
 
 - **The external codex lens gets a severity rubric for documents and sees the previous round** (ADR 0042, amendment
   of 2026-12-25; maintainer board M2). The lens could hold a document review loop alone: Tier-3 product-inception
