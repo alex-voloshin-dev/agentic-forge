@@ -17,6 +17,12 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   repository), and have the session run any `git show`, `log`, `blame` or `grep` the lens needs. The
   confinement itself is unchanged (Origin25 field report, 967540fb).
 
+- **The five held roles say they may hand their report back.** reviewer, security-engineer, reader, grader and
+  architect told the model that `role_scope` "refuses anything else" or allows only Read, Grep and Glob, while the
+  hook has let `SubagentHandback` through since 2026.12.5 (the one way a background subagent's report reaches its
+  caller). Each role body now names it, so a model reading the rule literally does not withhold its report.
+  Wording only; the hook is unchanged.
+
 ## [2026.12.6] - 2026-12-25
 
 ### Added
