@@ -7,6 +7,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+## [2026.12.7] - 2026-12-26
+
 ### Fixed
 
 - **code-review and deep-review put the diff in the lens's prompt.** `reviewer` and `security-engineer` may
@@ -81,7 +83,9 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   `ux-design`, `marketing`, `develop`, `deep-review`, `review-loop`, `multi-aspect-review`, `adversarial-review`) now
   says: from round 2, add `--prior <the previous round's review file>`; for a printed command that is `feature_arg`
   followed by `/review-<artifact>-<n-1>.md`. Round 1, and the `code` kind with no prior, get the prompt they always
-  did. Not yet measured live: the Tier-3 product-inception scenario is the check.
+  did. Measured live on Tier-3 product-inception: PASS, where 2026.11.22 failed twice at architecture. Every loop
+  ran the lens with `--prior` and ended on approve; architecture's first loop still escalated at round 3, and the
+  scenario's phase retry approved at round 2 (ADR 0042 amendment).
 
 
 ## [2026.12.6] - 2026-12-25

@@ -195,6 +195,11 @@ handle is a `minor` unless mishandling it is a security or data-loss defect) and
 reports on the previous findings and does not re-raise an addressed one). So a loop can still run to
 `escalate` on new majors that each meet that bar; that is the intended outcome, not a failure of the
 change. Code reviews get the memory but no rubric and no lowering rule. The prompt is longer by the
-rubric (about 830 characters) and at most 20,000 characters of prior. Whether this ends the Tier-3
-product-inception failures is not measured: that scenario, run on demand before a release, is the
-check.
+rubric (about 830 characters) and at most 20,000 characters of prior.
+
+**Measured (2026-12-25, Tier-3 product-inception, live, Opus 5.5).** PASS, where 2026.11.22 failed it twice at
+architecture. The lens ran with `--prior` from round 2 in all four document loops. research approved at round 3,
+product and ux-design at round 2. Architecture's first loop still escalated at round 3 with two narrow majors (strict
+UTF-8 and duplicate keys in a JSON parser, `.env` loading under `app.run`). The scenario's one phase retry then
+approved at round 2 of a fresh loop. So the loop now ends, but the lens can still hold a first loop on a design;
+watch the next runs.
