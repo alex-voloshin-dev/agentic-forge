@@ -3627,6 +3627,76 @@ def test_run_activation_evals_scores_a_bare_builtin_name_as_a_collision(
     assert "1 bare-collided)" in out.splitlines()[-1]  # and on the pooled line
 
 
+def test_run_activation_evals_scores_a_role_run_on_the_main_thread(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR 0118, amendment 2026-12-25: AGENTIC_FORGE_ROLE reaches the scorer, and a prompt whose
+    skill ran only inside a subagent is printed, as a miss for a role run and a hit without one."""
+    import run_activation_evals
+    from agentic_forge import activation as activation_lib
+    from agentic_forge.activation import ActivationReport
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(run_activation_evals, "_cli_runner", lambda *a, **k: object())
+    captured: dict[str, object] = {}
+
+    def fake_run(*a: object, **k: object) -> list[ActivationReport]:
+        captured.update(k)
+        role = k["role"]
+        assert role is None or isinstance(role, str)
+        return [
+            ActivationReport("plan", 1 if role else 3, 3, 1 / 3 if role else 1.0, role=role,
+                             in_subagent=["Build it from the plan", "Implement step 2"])
+        ]
+
+    monkeypatch.setattr(activation_lib, "run_activation", fake_run)
+    assert run_activation_evals.main(
+        ["run", "--runner", "claude", "--env", "AGENTIC_FORGE_ROLE=coordinator"]
+    ) == 0
+    assert captured["role"] == "coordinator"
+    out = capsys.readouterr().out
+    assert "[plan] main-thread activation=0.333 (1/3; main thread 1, anywhere 3)" in out
+    assert (
+        "in-subagent [plan] Build it from the plan: called `plan` only inside a subagent "
+        "(a miss: this role run scores the main thread)"
+    ) in out
+    assert "role=coordinator main-thread activation=0.333" in out.splitlines()[-1]
+    assert run_activation_evals.main(["run", "--runner", "claude"]) == 0
+    assert captured["role"] is None
+    out = capsys.readouterr().out
+    assert "[plan] activation=1.000 (3/3; main thread 1, anywhere 3)" in out
+    assert "only inside a subagent (a hit)" in out
+
+
+def test_run_activation_evals_labels_a_delegated_collision_as_collided(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review round 1: in a role run, a prompt whose main thread called a built-in's name bare and
+    whose subagent called ours is collided, not a miss; identical prompts get each label as often
+    as it happened."""
+    import run_activation_evals
+    from agentic_forge import activation as activation_lib
+    from agentic_forge.activation import ActivationReport
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(run_activation_evals, "_cli_runner", lambda *a, **k: object())
+    same = "Review my PR"
+    report = ActivationReport(
+        "code-review", 0, 3, 0.0, role="coordinator", misses=[same, "Audit it"],
+        collided=[same], in_subagent=[same, same], in_subagent_collided=[same],
+    )
+    monkeypatch.setattr(activation_lib, "run_activation", lambda *a, **k: [report])
+    assert run_activation_evals.main(
+        ["run", "--runner", "claude", "--env", "AGENTIC_FORGE_ROLE=coordinator"]
+    ) == 0
+    out = capsys.readouterr().out
+    delegated = [line for line in out.splitlines() if line.startswith("  in-subagent")]
+    assert len(delegated) == 2
+    collided = "(collided: the main thread called a built-in's name bare)"
+    assert sum(collided in line for line in delegated) == 1
+    assert sum("(a miss: this role run scores the main thread)" in line for line in delegated) == 1
+
+
 # --- ralph: a harness fault is an error, not the agent's exhaustion (eval audit C7/C14) --------
 
 

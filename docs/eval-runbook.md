@@ -567,10 +567,27 @@ subagent. Another role needs its own card in that folder. A missing card, or `--
 the run before any session starts. So does a role that would not resolve to the seeded card: the sessions
 inherit your HOME, so a user-level `roles.dir` in `~/.agentic-forge/config.json` would win over it (HOME
 is not swapped, since the CLI keeps its login there), and the runner checks a workspace first. It is a
-measurement, not a gate, until a baseline exists. Read it
-with care: the scorer counts a `Skill` call anywhere in the transcript and does not yet separate the
-main thread from a subagent, so it does not isolate "the main thread still invoked a skill". Without
-`AGENTIC_FORGE_ROLE` the stand is unchanged.
+measurement, not a gate, until a baseline exists.
+
+How a role run is scored: on the **main thread** only. Claude Code marks every stream-json message
+from inside a subagent with `parent_tool_use_id`, the id of the `Agent` call that started it, and a
+main-thread message with `null`; the scorer reads a message as a subagent's only when that field is a
+non-empty string (any other value counts as the main thread). With a role, a prompt whose `Skill`
+call was made only inside a subagent is scored on what the main thread did: a miss, printed as
+`in-subagent [<skill>] <prompt>: ... (a miss: this role run scores the main thread)` and not asked
+why, or *collided* when the main thread made a bare call on a built-in's name (`Skill(code-review)`),
+printed as `in-subagent … (collided: the main thread called a built-in's name bare)`. A session where
+only a subagent made a bare built-in call is a main-thread miss, also not asked why: in neither case
+did the session do the work by hand. The lines name the rate `main-thread activation` and, where a
+subagent's call makes them differ, show both counts, e.g. `[plan] main-thread activation=0.200 (1/5;
+main thread 1, anywhere 4)`. For the coordinator card a LOW main-thread rate is the narrowing
+working; `anywhere` shows whether the subagent it delegated to still reached the skill. Without
+`AGENTIC_FORGE_ROLE` the stand and the scoring are unchanged: a call anywhere is a hit, so the 0.80
+floor keeps its meaning, and a hit made only in a subagent is printed as `in-subagent … (a hit)`.
+The sessions can delegate: `--allowedTools` only pre-approves tools, and under `--permission-mode
+bypassPermissions` the `Agent` tool is there too (a probe with the runner's flags on 2.1.358 listed it and
+ran a subagent). On the first role run, still check that `Agent` calls appear in the transcripts: if none
+do, `anywhere` measures nothing.
 
 Setup:
 

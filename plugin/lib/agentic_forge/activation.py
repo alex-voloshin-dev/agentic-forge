@@ -58,6 +58,7 @@ __all__ = [
     "HIT",
     "MISS",
     "COLLIDED",
+    "in_subagent",
     "skill_call",
     "skill_invoked",
     "session_id_of",
@@ -77,7 +78,26 @@ MISS = "miss"
 COLLIDED = "collided"
 
 
-def skill_call(stream: str, target: str, *, builtins: frozenset[str] = frozenset()) -> str:
+def in_subagent(obj: dict[str, Any]) -> bool:
+    """True if the stream-json object ``obj`` comes from inside a subagent.
+
+    Claude Code marks every message a subagent produces with ``parent_tool_use_id``, the id of the
+    ``Agent`` tool call that started it; a main-thread message carries ``null`` there (seen live on
+    2.1.358, ADR 0118 amendment 2026-12-25). Only a non-empty string names a parent. Any other value
+    — absent, ``null``, empty, a number, an object — names no ``Agent`` call, so the message is
+    read as the main thread's: the field has no other documented shape, and reading a malformed one
+    as a subagent's would turn an unknown into evidence that the main thread kept out."""
+    parent = obj.get("parent_tool_use_id")
+    return isinstance(parent, str) and bool(parent.strip())
+
+
+def skill_call(
+    stream: str,
+    target: str,
+    *,
+    builtins: frozenset[str] = frozenset(),
+    main_thread: bool = False,
+) -> str:
     """What the transcript ``stream``'s ``Skill`` tool calls say about ``target``: :data:`HIT` when
     one names it — bare or namespaced (``agentic-forge:x`` matches target ``x``); :data:`COLLIDED`
     when the only matching call is BARE and ``builtins`` owns that name too; :data:`MISS` otherwise.
@@ -91,10 +111,15 @@ def skill_call(stream: str, target: str, *, builtins: frozenset[str] = frozenset
     skills are namespaced there — so it is not a hit for ours; and it is not "did the work by hand"
     either, so it is not a miss to be asked why. A third outcome, reported as such (eval audit,
     M6). A scorer guard, not a baseline correction: the live probe showed the model calling
-    ``agentic-forge:code-review`` and ``agentic-forge:security-review`` namespaced."""
+    ``agentic-forge:code-review`` and ``agentic-forge:security-review`` namespaced.
+
+    With ``main_thread``, a call made inside a subagent (:func:`in_subagent`) is skipped, so the
+    outcome is the main thread's alone — what a role run is scored on (ADR 0118)."""
     bare = target.split(":")[-1]
     collided = False
     for obj in _objects(stream):
+        if main_thread and in_subagent(obj):
+            continue
         for block in _tool_use_blocks(obj):
             if block.get("name") != "Skill":
                 continue
@@ -326,6 +351,25 @@ class ActivationReport:
     why: list[tuple[str, str]] = field(default_factory=list)  # (prompt, stated reason) per miss
     undetermined: list[tuple[str, str]] = field(default_factory=list)  # (prompt, error): never ran
     collided: list[str] = field(default_factory=list)  # a bare Skill call a built-in owns too (M6)
+    # With a role (ADR 0118) `activated` counts main-thread calls only; with none, any call.
+    role: str | None = None
+    # Prompts whose skill was called inside a subagent and not on the main thread: hits in a run
+    # with no role; in a role run, misses (or collided, on a bare built-in name on the main thread).
+    # Recorded either way, so both counts can be read.
+    in_subagent: list[str] = field(default_factory=list)
+    # The `in_subagent` prompts a role run scored `collided` (also in `collided`), kept per session
+    # so the report can label each one without matching prompts by text.
+    in_subagent_collided: list[str] = field(default_factory=list)
+
+    @property
+    def main_thread(self) -> int:
+        """Prompts on which the main thread itself called the skill."""
+        return self.activated if self.role else self.activated - len(self.in_subagent)
+
+    @property
+    def anywhere(self) -> int:
+        """Prompts on which the skill was called at all, a subagent's call included."""
+        return self.activated + len(self.in_subagent) if self.role else self.activated
 
     @property
     def determined(self) -> int:
@@ -334,8 +378,16 @@ class ActivationReport:
     def summary_line(self) -> str:
         dead = f"; {len(self.undetermined)} never ran" if self.undetermined else ""
         bare = f"; {len(self.collided)} bare-collided" if self.collided else ""
-        frac = f"({self.activated}/{self.determined}{dead}{bare})"
-        return f"[{self.skill}] activation={self.rate:.3f} {frac}"
+        frac = f"({self.activated}/{self.determined}{dead}{bare}{_threads(self)})"
+        scored = "main-thread activation" if self.role else "activation"
+        return f"[{self.skill}] {scored}={self.rate:.3f} {frac}"
+
+
+def _threads(r: ActivationReport | Pooled) -> str:
+    """Both counts, when a subagent's call makes them differ; nothing otherwise."""
+    if r.main_thread == r.anywhere:
+        return ""
+    return f"; main thread {r.main_thread}, anywhere {r.anywhere}"
 
 
 # When gated, a run with more than `MAX_UNDETERMINED` of its sessions never ran FAILS on that alone:
@@ -358,6 +410,16 @@ class Pooled:
     gated: bool = False  # False when run as a pure measurement (no floor) — ADR 0088
     reasons: list[str] = field(default_factory=list)
     collided: int = 0  # bare Skill calls on a name a built-in owns too: not hits, not misses (M6)
+    role: str | None = None  # with one, `activated` counts main-thread calls only (ADR 0118)
+    in_subagent: int = 0  # prompts whose only call was inside a subagent
+
+    @property
+    def main_thread(self) -> int:
+        return self.activated if self.role else self.activated - self.in_subagent
+
+    @property
+    def anywhere(self) -> int:
+        return self.activated + self.in_subagent if self.role else self.activated
 
     @property
     def determined(self) -> int:
@@ -368,9 +430,12 @@ class Pooled:
         suffix = "  (" + "; ".join(self.reasons) + ")" if self.reasons else ""
         dead = f", {self.undetermined} of {self.prompts} never ran" if self.undetermined else ""
         bare = f", {self.collided} bare-collided" if self.collided else ""
+        threads = _threads(self).replace(";", ",", 1)
+        scored = f"role={self.role} main-thread activation" if self.role else "activation"
         return (
-            f"pooled {status}  activation={self.rate:.3f} ({self.activated}/{self.determined} over "
-            f"{self.skills} skill(s), mean of rates {self.mean_of_rates:.3f}{dead}{bare}){suffix}"
+            f"pooled {status}  {scored}={self.rate:.3f} ({self.activated}/{self.determined} over "
+            f"{self.skills} skill(s), mean of rates {self.mean_of_rates:.3f}{dead}{bare}{threads})"
+            f"{suffix}"
         )
 
 
@@ -380,7 +445,11 @@ def pooled(reports: list[ActivationReport], min_activation: float | None = None)
     Pooled over prompts, not averaged over skills: it is the binomial the floor's flake and power
     were computed on (ADR 0093). Sessions that never ran are left out of the rate; when gated, more
     than :data:`MAX_UNDETERMINED` of them fails the run on that alone. Nothing measured pools to
-    0/0 = 0.0, so a gated run that measured nothing fails rather than passing on an empty list."""
+    0/0 = 0.0, so a gated run that measured nothing fails rather than passing on an empty list.
+    Reports of different roles do not pool: they score different things (``ValueError``)."""
+    run_roles = {r.role for r in reports}
+    if len(run_roles) > 1:
+        raise ValueError(f"cannot pool reports of different roles: {sorted(map(str, run_roles))}")
     activated = sum(r.activated for r in reports)
     prompts = sum(r.prompts for r in reports)
     dead = sum(len(r.undetermined) for r in reports)
@@ -400,6 +469,8 @@ def pooled(reports: list[ActivationReport], min_activation: float | None = None)
         activated=activated, prompts=prompts, undetermined=dead, rate=rate, mean_of_rates=mean,
         skills=len(reports), passed=not reasons, gated=min_activation is not None, reasons=reasons,
         collided=sum(len(r.collided) for r in reports),
+        role=next(iter(run_roles)) if run_roles else None,
+        in_subagent=sum(len(r.in_subagent) for r in reports),
     )
 
 
@@ -419,6 +490,7 @@ def activation_rate(
     namespace: str = "agentic-forge",
     workspace_factory: Callable[[], Path] | None = None,
     builtins: frozenset[str] = frozenset(),
+    role: str | None = None,
 ) -> ActivationReport:
     """Fraction of ``trig``'s should_trigger prompts on which a live session invoked the skill.
 
@@ -428,27 +500,48 @@ def activation_rate(
     got a turn (:func:`session_ran`) is ``undetermined``: out of the rate, listed with its error.
     A bare ``Skill`` call on a name in ``builtins`` (Claude Code's own ``code-review``,
     ``security-review``) is ``collided`` (:func:`skill_call`): in the denominator, not a hit, not
-    a miss to be asked why — listed so the collision stays visible."""
+    a miss to be asked why — listed so the collision stays visible.
+
+    With ``role`` (the run's ``AGENTIC_FORGE_ROLE``, ADR 0118) the scored outcome is the MAIN
+    THREAD's: a call made only inside a subagent is not a hit, since the role's routing note
+    narrows what the main thread runs and a subagent may still run it. Such a prompt is listed in
+    ``in_subagent`` and scored on what the main thread did: a miss, never asked why
+    (:data:`WHY_PROMPT` says the session did the work directly, and it did not), or ``collided``
+    when the main thread made a bare call on a built-in's name. With no role a call anywhere is a
+    hit, as it always was, so the thresholds keep their meaning; a hit made only in a subagent is
+    still listed in ``in_subagent``."""
     activated = 0
     misses: list[str] = []
     why: list[tuple[str, str]] = []
     undetermined: list[tuple[str, str]] = []
     collided: list[str] = []
+    subagent: list[str] = []
+    subagent_collided: list[str] = []
     for prompt in trig.should_trigger:
         cwd = workspace_factory() if workspace_factory else workdir
         stream = run_fn("", prompt, cwd)
-        outcome = skill_call(stream, target, builtins=builtins)
+        anywhere = skill_call(stream, target, builtins=builtins)
+        main = skill_call(stream, target, builtins=builtins, main_thread=True)
+        delegated = anywhere == HIT and main != HIT  # this session's own outcome, not its text
+        if delegated:
+            subagent.append(prompt)
+        outcome = main if role else anywhere
         if outcome == HIT:
             activated += 1
             continue
         if outcome == COLLIDED:
             collided.append(prompt)
+            if delegated:
+                subagent_collided.append(prompt)
             continue
         if not session_ran(stream):
             undetermined.append((prompt, session_error(stream)))
             continue
         misses.append(prompt)
-        if ask_why is None:
+        # A subagent that reached the skill, or a built-in of its name, did not "do the work
+        # directly", so the question's premise is false: only a session where nothing ran it is
+        # asked.
+        if ask_why is None or anywhere != main:
             continue
         sid = session_id_of(stream)
         if not sid:
@@ -464,7 +557,8 @@ def activation_rate(
     return ActivationReport(
         skill=trig.name, activated=activated, prompts=n,
         rate=activated / determined if determined else 0.0,
-        misses=misses, why=why, undetermined=undetermined, collided=collided,
+        misses=misses, why=why, undetermined=undetermined, collided=collided, role=role,
+        in_subagent=subagent, in_subagent_collided=subagent_collided,
     )
 
 
@@ -477,6 +571,7 @@ def run_activation(
     ask_why: Callable[[str, str], str] | None = None,
     workspace_factory: Callable[[], Path] | None = None,
     builtins: frozenset[str] = frozenset(),
+    role: str | None = None,
 ) -> list[ActivationReport]:
     """Measure unprompted skill activation for the on-listing skills (optionally a subset).
 
@@ -485,6 +580,7 @@ def run_activation(
     (ADR 0093) — or no verdict at all, the measurement the first runs were (ADR 0088).
     ``builtins`` are the skill names Claude Code itself owns (the CLI loads them from the fixture
     ``tier1_runner.load_extra_listing`` reads), so a bare call on one is scored as a collision.
+    ``role`` scores the main thread only (see :func:`activation_rate`, ADR 0118).
 
     The plugin's own skills only, deliberately: ``load_triggers`` is called without extra skill
     roots, because a maintainer skill is absent from the stand (see the module docstring)."""
@@ -493,7 +589,7 @@ def run_activation(
     return [
         activation_rate(
             t, run_fn, work, target=t.name, ask_why=ask_why, workspace_factory=workspace_factory,
-            builtins=builtins,
+            builtins=builtins, role=role,
         )
         for t in triggers
     ]
