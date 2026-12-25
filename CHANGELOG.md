@@ -7,6 +7,16 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Fixed
+
+- **code-review and deep-review put the diff in the lens's prompt.** `reviewer` and `security-engineer` may
+  run git only in the working trees of the session's own repository (`role_scope`, ADR 0106). On a pull
+  request of another repository, the reviewer's `git -C <worktree> diff` was refused, and the skills did not
+  say to hand it the diff. Both skills now say: put the diff text in each role's prompt, give the head tree
+  for reading, tell the lens not to run git there (without `-C`, git answers from the session's own
+  repository), and have the session run any `git show`, `log`, `blame` or `grep` the lens needs. The
+  confinement itself is unchanged (Origin25 field report, 967540fb).
+
 ## [2026.12.6] - 2026-12-25
 
 ### Added
