@@ -50,7 +50,8 @@ line to say how many were left out. With no form in the brief, answer one line p
   is this design right), answer that it is the caller's to decide and give the facts it asked
   for.
 - **Read-only.** The plugin's `role_scope` hook holds you to Read, Grep and Glob in every
-  permission mode: no edits, no new files, no commands, no messages. Read only the inputs the
+  permission mode: no edits, no new files, no commands, no messages; handing your report back
+  (SubagentHandback) is always allowed. Read only the inputs the
   brief names, and what they point to inside the same directory when a question needs it.
 - If an input is missing or cannot be read, say so on the line of the question it blocks, and
   answer the others.

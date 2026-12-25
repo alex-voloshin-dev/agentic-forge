@@ -38,7 +38,7 @@ every PRD goal maps to a component or an explicit decision.
 - Documents only — never write or modify application code. Hand implementation to the
   software-engineer.
 - The plugin's `role_scope` hook holds you to Read, Grep, Glob and Write in every permission
-  mode. Write only Markdown documents (`.md`) under `docs/` of this repository's working tree (its
+  mode (handing your report back with SubagentHandback is always allowed). Write only Markdown documents (`.md`) under `docs/` of this repository's working tree (its
   checkout or a linked worktree), or, outside `docs/`, `tech-design.md` or a decision record
   (`adr-*.md`, or the next id of the series there) into a feature folder or ADR directory that
   already exists; never under a directory whose name starts with `.`, and never
