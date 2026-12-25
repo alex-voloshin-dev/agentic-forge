@@ -38,9 +38,17 @@ Follow [multi-aspect-review.md](../../patterns/multi-aspect-review.md):
    request, a detached worktree of the reviewed head** (`git worktree add --detach <dir> <sha>`,
    the command the trial merge below uses; remove it after the review), so a spec the PR adds or
    changes is read as the PR has it.
-2. **Fan out** one reviewer per aspect (independent, structured findings —
-   `severity`, `location`, `issue`, `suggestion`, `evidence`; see
-   [patterns/fan-out-fan-in.md](../../patterns/fan-out-fan-in.md)):
+2. **Fan out** one reviewer per aspect (independent, structured findings — `severity`, `location`,
+   `issue`, `suggestion`, `evidence`; see
+   [patterns/fan-out-fan-in.md](../../patterns/fan-out-fan-in.md)). **Put the diff text in each
+   role's prompt** (step 1's diff; for a pull request, the `git diff origin/<base>...<sha>` this
+   session ran) and give `<tree>` for Read, Grep and Glob. `reviewer` and `security-engineer` may
+   run git only in the working trees of this session's own repository (`role_scope`, ADR 0106).
+   **For a pull request of another repository**, their `git -C <tree>` is refused, and a git call
+   without `-C` answers from this session's repository instead: say in each prompt that the lens
+   must not run git for this review, put `<tree>` where the session can already read it (under its
+   scratch directory, never inside its working tree), and run any `git show`, `git log`, `git blame`
+   or `git grep` a lens needs yourself (the conflict check below and step 3).
    - **correctness / reuse** → [`reviewer`](../../agents/reviewer.md) role; when step 1 found a
      spec, pass the spec path(s) to the reviewer in its prompt (each document's `arg`) and
      `<tree>`, the source it judges coverage against, with the scope, the whole spec unless the caller (develop or the user) names the tasks the change
@@ -56,7 +64,8 @@ Follow [multi-aspect-review.md](../../patterns/multi-aspect-review.md):
      input, parameter or field; makes a validation stricter; changes a signature, schema or return
      type; or removes a default. Look for that contract's **consumers**, not merely the same
      files. This session runs both parts (the `role_scope` hook keeps `gh`, worktrees and tests
-     from the lens roles; a lens may do the `git grep`):
+     from the lens roles; a lens may do the `git grep` in this
+     session's own repository):
      (1) In the base, `git grep` the input, field, enum value or table/column name at
      `origin/<base>`. In open PRs, `gh pr list --state open --limit 21 --json number,headRefName,baseRefName`;
      keep those with the same `baseRefName`, skip the PR under review, then `gh pr diff <n>` each
@@ -76,7 +85,8 @@ Follow [multi-aspect-review.md](../../patterns/multi-aspect-review.md):
 3. **Verify** each finding against the source (open the file, re-run the tool) — drop or
    downgrade what doesn't hold. Re-running a tool is this session's job: the lens roles are held
    to reading by the `role_scope` hook, so a lens verifies with `git show <base>:<path>`,
-   `git log` and `git blame`, and you run the tests and linters. When the question is *"what did
+   `git log` and `git blame` (in this session's own repository only; for another repository's
+   pull request you run them for it), and you run the tests and linters. When the question is *"what did
    the original do?"* — a migration, a refactor, a faithful port — **read the original**:
    `git show <base>:<path>`. Do this before sending any corrective that would change behaviour. Memory of an earlier partial read is not
    ground truth, and neither is the pre-image of a truncated diff hunk.

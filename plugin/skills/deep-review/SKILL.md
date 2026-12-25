@@ -28,7 +28,12 @@ app, or writing code.
    with *no* prior context, prompted
    **adversarially** ("assume problems exist; hunt them"). Require structured findings: each
    with `severity` (`blocker | major | minor | nit`), `location`, `issue`, `evidence`, `fix`
-   (the suggested fix — same key as the workflow template's schema).
+   (the suggested fix — same key as the workflow template's schema). For a code diff or PR, put
+   the diff text and the head tree's path (for Read, Grep and Glob) in each prompt, with the tree
+   under the session's scratch directory, never inside its working tree. A held
+   `reviewer` or `security-engineer` may run git only in this session's own repository
+   (`role_scope`, ADR 0106): on another repository's PR, tell it not to run git for this review
+   (without `-C` git answers from this session's repository), and run any git it needs yourself.
    The pattern's external reviewer lens, if you add it, is
    `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <file> --repo <the repo it belongs to> --kind code`;
    its exit 3 is a lens that failed (not a skip): name it among the lenses lost in the report.
@@ -43,7 +48,8 @@ app, or writing code.
 3. **Verify** every substantive finding against the source yourself before accepting it —
    open the file, re-run the check. Re-running a check is this session's job: the `reviewer` and
    `security-engineer` lenses are held to reading by the `role_scope` hook, so a lens verifies with
-   `git show <base>:<path>`, `git log` and `git blame`, and asks you for any run it needs. Drop
+   `git show <base>:<path>`, `git log` and `git blame` (in this session's own repository only),
+   and asks you for any run it needs. Drop
    or downgrade what doesn't hold; keep a note of notable false alarms with the reason. This
    step is non-negotiable: it is what keeps the review trustworthy rather than a pile of guesses.
 4. **Dedupe & prioritize** across lenses by severity.
