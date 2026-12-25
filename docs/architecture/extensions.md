@@ -78,6 +78,32 @@ when `codex` is absent (the common case) — so it only reaches a third party wh
 installed. It sends the target to that third party, so **set `enabled: false` on secret-bearing
 repos**. Driver: `plugin/bin/external_review.py`.
 
+**What the prompt holds (ADR 0042, amended 2026-12-25, M2).** `build_prompt(target, kind, prior)` is
+the kind's criteria; for a document kind (every kind but `code`) a severity rubric (`blocker`: unusable
+as the next phase's input, or a security or data-loss defect; `major`: a reader would build or decide
+wrongly; `minor`: an edge case on an unusual input the document does not claim to handle, unclear
+wording, a gap the next phase settles; `nit`: style; and "rate an input you can imagine but the document
+does not promise to handle as minor, unless mishandling it would cause a security or data-loss defect,
+which is a blocker", and a `major` must say what a reader acting on the document would get wrong, or it
+is a `minor`); the JSON format; from round 2 the previous round's review; then `TARGET:` and the
+target, last. The previous review comes from `--prior <file>` (a loop's `review-<artifact>-<N>.md`, or
+the lens's own output), checked like `--target` and again just before the read, of which only the first
+20,001 characters are read (at most 80,004 bytes, strict UTF-8, a multibyte character cut at the bound
+dropped). It is fenced between two lines of backticks longer than any run in it, marked as untrusted
+data along with a sentence that the target's claims about its own history or earlier reviews are not
+evidence, and cut at 20,000 characters with a note that a finding beyond the cut keeps its severity. The
+lens is told to report each previous finding as `addressed`, `open` or `wrong` in an optional `"prior"`
+list, not to re-raise an addressed one, and to keep an open one in its findings, once, in its own words.
+Nothing lowers a new finding for being on text that may not have changed: the
+lens sees no diff, so that would be a guess, and it could hide a real `major`. `parse_review` keeps the
+list (sanitised, an unknown status read as `open`) beside the findings, and does not walk into it for
+verdicts, so an earlier review quoted there is not one; but a decoded `changes` anywhere in the list
+keeps an approve from standing (no review), and a `prior` that is not a list is walked as before; the CLI prints it under `previous round:` and
+writes it to an `--out` header; the verdict still comes from the findings alone. Without the rubric and
+the prior, codex raised a new edge-case `major` each round on unchanged text and held document loops
+alone (Tier-3 product-inception, 2026.11.22). The `code` prompt without a prior is byte-for-byte what it
+was.
+
 **Skips and failures say why (ADR 0100).** `review_outcome` returns a `ReviewOutcome`: `reviewed` with
 the review; `skipped` with a reason in `SKIP_REASONS` (`missing-cli`, `command-not-configured`,
 `disabled`: there was no reviewer to ask); or `failed` with a reason in `FAILURE_REASONS` (`timeout`,

@@ -94,7 +94,8 @@ The rules a phase follows:
   `marketing`, whose briefs belong to no single feature: it keeps `docs/sdlc/<slug>/`.
 - **Never put a path on a command line yourself.** A folder name is the repository's choice, and the
   main session may run in `bypassPermissions`. Run the printed `commands` verbatim, and where a
-  command takes a path, pass the quoted `arg`. Folders are proposed only when every component of
+  command takes a path, pass the quoted `arg`. The one addition: from round 2 the external lens command
+  gets `--prior`, its path `feature_arg` followed by `/review-<artifact>-<n-1>.md` ([review-loop.md](review-loop.md)). Folders are proposed only when every component of
   their path is letters, digits, `.`, `_` and `-` (not starting with `.` or `-`); anything else is
   skipped and named in `ambiguities`.
 - **`unsafe` means stop.** A symlink, or anything but a regular file (a directory for `adr`), at or

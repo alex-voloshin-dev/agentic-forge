@@ -19,6 +19,14 @@ docs/architecture/decisions/.
     python plugin/bin/external_review.py --repo . --target docs/sdlc/x/plan.md --kind plan \
         --out review.md
     python plugin/bin/external_review.py --repo . --target docs/sdlc/x/ux-spec.md --kind ux
+    python plugin/bin/external_review.py --repo . --target docs/sdlc/x/plan.md --kind plan \
+        --prior docs/sdlc/x/review-plan-1.md
+
+From a review loop's round 2 on, `--prior <the previous round's review file>` (the loop's
+`review-<artifact>-<N>.md`, or this CLI's own output saved to a file) goes into the prompt, fenced
+as untrusted data and cut at 20,000 characters (only that much, plus one character, is read): the
+reviewer says which of those findings are addressed, open or wrong, and does not re-raise an
+addressed one. A document kind (every kind but `code`) also gets a severity rubric (M2).
 
 Pass `--repo <the repo whose content this is>`: the repo's own `.agentic-forge/config.json` is read
 from there, so its `external_reviewer.enabled: false` holds. Without `--repo` the root of the
@@ -32,15 +40,16 @@ Exit codes (2 is argparse's, for a usage error):
 - 3: a failed lens, with `failed (<reason>)` on stderr: the review was asked for and produced no
   usable verdict. Either the reviewer ran or was meant to (timeout, process-failure,
   invalid-output, isolation-unsupported), or the CLI refused its arguments (`refused-input`): a
-  `--target` / `--out` that is a symlink or goes through a symlinked directory inside the repo, a
-  `--target` that is missing, unreadable or not UTF-8 text, no `--repo` outside a git work tree, or
-  an `--out` that cannot be written. A caller must record it as a lens that dropped out, not as a
-  skip.
+  `--target` / `--prior` / `--out` that is a symlink or goes through a symlinked directory inside
+  the repo, a `--target` or `--prior` that is missing, unreadable or not UTF-8 text, no `--repo`
+  outside a git work tree, or an `--out` that cannot be written. A caller must record it as a lens
+  that dropped out, not as a skip.
 """
 
 from __future__ import annotations
 
 import argparse
+import codecs
 import errno
 import os
 import stat
@@ -65,6 +74,9 @@ def _render(result: dict[str, Any]) -> str:
             lines.append(f"    fix: {f['suggestion']}")
     if not result["findings"]:
         lines.append("(no findings)")
+    if result.get("prior"):  # each entry sanitised in parse_review, like the findings
+        lines.append("previous round:")
+        lines.extend(f"- [{p['status']}] {p['finding']}" for p in result["prior"])
     return "\n".join(lines)
 
 
@@ -78,6 +90,8 @@ def _write_review_md(path: Path, target: str, result: dict[str, Any], iteration:
         "verdict": result["verdict"],
         "findings": result["findings"],  # sanitised in parse_review -> safe in the header too
     }
+    if result.get("prior"):
+        header["prior"] = result["prior"]  # sanitised there too
     fm = yaml.safe_dump(header, sort_keys=False).strip()
     body = _render(result)
     # O_NOFOLLOW, not only the check in main: the review can run for minutes after that check.
@@ -92,7 +106,9 @@ def _symlink_below_repo(path: Path, repo: Path) -> Path | None:
     A link above the repo root or outside it is left alone: /tmp and home directories are often
     links, and a target outside the repo is allowed."""
     parts = (Path.cwd() / path).parts
-    real = Path(parts[0])
+    # POSIX keeps a leading `//` as its own root, which `repo` (resolved) never has: on Linux it is
+    # `/`, so walk it from `/` or no step would ever lie inside the repo.
+    real = Path("/") if parts[0] == "//" else Path(parts[0])
     for part in parts[1:-1]:
         if part == "..":
             real = real.parent
@@ -107,17 +123,44 @@ def _symlink_below_repo(path: Path, repo: Path) -> Path | None:
     return None
 
 
-def _read_target(path: Path) -> str:
-    """The target's text. The file is opened without following a link and checked through its own
-    descriptor, so nothing can be swapped in after the checks in :func:`main`. ``O_NONBLOCK`` is so
-    a pipe put there is refused rather than waited on; it does nothing to a regular file."""
+def _open_regular(path: Path) -> int:
+    """A descriptor for ``path``, opened without following a link and checked through itself, so
+    nothing can be swapped in after the checks in :func:`main`. ``O_NONBLOCK`` is so a pipe put
+    there is refused rather than waited on; it does nothing to a regular file."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise OSError(errno.EINVAL, "not a regular file")
-    with os.fdopen(fd, encoding="utf-8") as handle:
+    return fd
+
+
+def _read_target(path: Path) -> str:
+    """The target's whole text (see :func:`_open_regular`)."""
+    with os.fdopen(_open_regular(path), encoding="utf-8") as handle:
         return handle.read()
+
+
+def _read_prior(path: Path, limit: int) -> str:
+    """At most ``limit`` characters of the previous round's review (see :func:`_open_regular`).
+
+    The prompt carries only the first ``PRIOR_MAX`` characters, so the file is not read whole: at
+    most ``4 * limit`` bytes, as UTF-8 spends at most four on a character, decoded strictly by an
+    incremental decoder. When the read stopped at that bound with more left in the file, a
+    multibyte character cut at the bound is dropped, not refused; any other byte that is not UTF-8
+    still raises ``UnicodeDecodeError``. Newlines are translated as reading in text mode does."""
+    bound = 4 * limit
+    fd = _open_regular(path)
+    try:
+        handle = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
+        data = handle.read(bound)
+        final = len(data) < bound or not handle.read(1)
+    text = codecs.getincrementaldecoder("utf-8")("strict").decode(data, final=final)
+    return text.replace("\r\n", "\n").replace("\r", "\n")[:limit]
 
 
 def _absolute_if_path(command: str) -> str:
@@ -158,6 +201,12 @@ def main(argv: list[str]) -> int:
         "(default: the root of the git work tree the cwd is in)",
     )
     parser.add_argument("--target", type=Path, required=True, help="file to review")
+    parser.add_argument(
+        "--prior",
+        type=Path,
+        default=None,
+        help="the previous round's review (a review-<artifact>-<N>.md, or this CLI's output)",
+    )
     parser.add_argument("--kind", choices=sorted(external_review.KINDS), default="code")
     # The operator's own argument: unlike a config file's `command` it may name a path, resolved
     # against the caller's cwd (ADR 0100).
@@ -172,7 +221,7 @@ def main(argv: list[str]) -> int:
     # A symlinked directory counts inside the repo, which may be what is under review.
     work_tree = _work_tree_root(Path.cwd()) if args.repo is None else None
     repo = (args.repo if args.repo is not None else (work_tree or Path("."))).resolve()
-    for flag, path in (("--target", args.target), ("--out", args.out)):
+    for flag, path in (("--target", args.target), ("--prior", args.prior), ("--out", args.out)):
         if path is None:
             continue
         try:
@@ -187,6 +236,8 @@ def main(argv: list[str]) -> int:
             )
     if not args.target.is_file():  # graceful: never crash on a bad path (even with codex installed)
         return _refuse(f"target not found: {args.target}")
+    if args.prior is not None and not args.prior.is_file():
+        return _refuse(f"prior review not found: {args.prior}")
 
     resolved = settings.resolve(repo)
     command = resolved.external_reviewer_command
@@ -211,19 +262,32 @@ def main(argv: list[str]) -> int:
             "read; pass --repo <the repo whose content this is>"
         )
 
-    try:
-        text = _read_target(args.target)
-    except UnicodeDecodeError:
-        return _refuse(f"refusing --target {args.target}: it is not UTF-8 text")
-    except OSError as exc:
-        why = exc.strerror or type(exc).__name__
-        return _refuse(f"refusing --target {args.target}: {why}")
+    texts: dict[str, str | None] = {"--target": None, "--prior": None}
+    for flag, path in (("--target", args.target), ("--prior", args.prior)):
+        if path is None:
+            continue
+        try:
+            # Again, as for --out: settings and PATH were read since the first check, and
+            # O_NOFOLLOW covers only the last component.
+            if _symlink_below_repo(path, repo) is not None:
+                raise OSError(errno.ELOOP, "a parent directory became a symlink inside the repo")
+            if flag == "--prior":
+                # One character past the cap, so the prompt still says the review was cut.
+                texts[flag] = _read_prior(path, external_review.PRIOR_MAX + 1)
+            else:
+                texts[flag] = _read_target(path)
+        except UnicodeDecodeError:
+            return _refuse(f"refusing {flag} {path}: it is not UTF-8 text")
+        except OSError as exc:
+            why = exc.strerror or type(exc).__name__
+            return _refuse(f"refusing {flag} {path}: {why}")
     outcome = external_review.review_outcome(
-        text,
+        texts["--target"] or "",
         args.kind,
         command=command,
         workdir=repo,
         options=external_review.ReviewerOptions.from_settings(resolved),
+        prior=texts["--prior"],
     )
     result = outcome.review
     if result is None:  # never an approval: no verdict is printed, no review.md written

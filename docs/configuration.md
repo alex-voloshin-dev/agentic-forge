@@ -589,7 +589,7 @@ reason and a short redacted detail, and the skills' `review()` returns `None`.
 | `process-failure` | failure | The CLI exited non-zero or could not be started. | `3` |
 | `invalid-output` | failure | It exited 0, but its stdout was not UTF-8, held no review-shaped JSON, or could not prove an approve (see below). | `3` |
 | `isolation-unsupported` | failure | `isolated` is on and the capability check did not find both flags. | `3` |
-| `refused-input` | failure | The CLI refused its arguments before any call: a `--target` / `--out` refused below, a missing or unreadable `--target`, no `--repo` outside a git work tree, or an `--out` that could not be written (any verdict printed above it is then not recorded). | `3` |
+| `refused-input` | failure | The CLI refused its arguments before any call: a `--target` / `--prior` / `--out` refused below, a missing or unreadable `--target` or `--prior`, no `--repo` outside a git work tree, or an `--out` that could not be written (any verdict printed above it is then not recorded). | `3` |
 
 Exit `1` is a `changes` verdict and nothing else. Exit `0` with a `verdict:` line is an approve, and
 without one a skip. Exit `2` is a usage error from the argument parser.
@@ -640,10 +640,15 @@ decode, so that the rest of the reply was not read. A `changes` decoded before t
 Finding fields lose terminal escapes and control characters and have secrets redacted. Only the first 4000
 characters of a field are read: a longer one is cut at a word and ends in `[truncated]`.
 
-`plugin/bin/external_review.py` refuses a `--target` or `--out` that is a symlink, or that goes through a
+`plugin/bin/external_review.py` refuses a `--target`, `--prior` or `--out` that is a symlink, or that goes through a
 symlinked directory inside the repo, with a message and exit `3` (`refused-input`), before anything runs. Pass the real path.
-A link above the repo root is fine, and so is a path outside the repo. A `--target` that is not a regular
-file or not UTF-8 text is refused the same way.
+A link above the repo root is fine, and so is a path outside the repo. A `--target` or `--prior` that is not a regular
+file or not UTF-8 text is refused with the same exit, but only when it is read, just before the reviewer runs. `--prior` is the previous round's review, which a review loop passes
+from round 2 on; the prompt carries at most 20,000 characters of it, and only the first 20,001 are read (ADR 0042,
+amended 2026-12-25). A missing `--target` or `--prior` is refused before the reviewer's availability is checked, so a
+bad path is reported even on a machine without the reviewer. Just before each file is read, the check for a
+symlinked directory inside the repo runs again; a parent swapped for a link after that check is not caught, the
+same window `--out` has.
 
 `model` and `effort` must match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`, so a value cannot become a flag,
 and there is deliberately no free-form args key. An invalid string is treated as unset, and an invalid
@@ -666,7 +671,7 @@ other schema error in a file, drops **that whole file** when `jsonschema` is ins
 file does not touch your reviewer settings. A dropped user-level file loses all of them until it is
 fixed, including `isolated: true`, except an `enabled: false` it clearly states.
 
-The symlink refusal for `--target` and `--out` treats `--repo`, by default the current directory, as the
+The symlink refusal for `--target`, `--prior` and `--out` treats `--repo`, by default the current directory, as the
 repo root: run the CLI from the repo's top level.
 
 A repo's own `enabled: false` is kept when its file is dropped, by a schema error, a JSON typo, a

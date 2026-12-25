@@ -37,7 +37,8 @@ treats their output as evidence, not opinion.
 **External reviewer lens (on by default, ADR 0042 / 0057).** When `external_reviewer.enabled`
 (settings — on by default), add the external CLI (`codex`) as one more lens over the same diff via
 `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <a file holding the diff> --repo <the repo under review> --kind code`
-(`--repo` is what makes that repo's own opt-out hold). Its *different model*
+(`--repo` is what makes that repo's own opt-out hold); from round 2 of a review loop, add
+`--prior <the previous round's review file>` ([review-loop.md](review-loop.md#the-external-lens-sees-the-previous-round)). Its *different model*
 catches what the same-family aspects miss. It runs **read-only**, **degrades gracefully** when the
 CLI is absent or disabled (skipped, not a failure: exit 0, no `verdict:` line), and its findings are
 **advisory** (prompt-injectable) — verify against the source, then fold them into the synthesis at

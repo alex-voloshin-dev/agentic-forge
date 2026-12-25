@@ -102,7 +102,9 @@ The bounded loop is the skill's step 6, with these differences:
   testable, each metric measurable, nothing contradicting an untouched requirement, non-goals still
   complete, no id renumbered or reused, the format kept, and nothing changed outside the request.
 - The external reviewer lens reviews the whole file: `commands.external_review`, the printed form of
-  `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <path> --repo <worktree> --kind product`.
+  `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <path> --repo <worktree> --kind product`;
+  from round 2, add `--prior <the previous round's review file>` (`feature_arg` followed by
+  `/review-prd-<n-1>.md`, [review-loop.md](../../../patterns/review-loop.md#the-external-lens-sees-the-previous-round)).
   A finding on text the amendment did not touch is out of scope unless the amendment caused it:
   record it in the round as a follow-up, do not fix it.
 - **Each round** is `review-prd-<n>.md` in `<feature-dir>/` (`feature_abs`): `type: review`,

@@ -746,6 +746,269 @@ def test_external_review_command_override_reaches_review(
     assert seen["command"] == "my-reviewer"
 
 
+# --- --prior: the previous round's review (M2) ---------------------------------
+
+
+def _prior_review(tmp_path: Path, text: str = "- [major] a.md:3: lone surrogates\n") -> Path:
+    p = tmp_path / "review-plan-1.md"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def test_external_review_threads_prior_into_review_outcome(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, object] = {}
+    lib = external_review_cli.external_review
+
+    def fake_outcome(target: str, kind: str, **kwargs: object) -> object:
+        seen.update(kwargs, target=target, kind=kind)
+        return lib.ReviewOutcome(status="reviewed", review=_APPROVE)
+
+    monkeypatch.setattr(lib, "is_available", lambda c: True)
+    monkeypatch.setattr(lib, "review_outcome", fake_outcome)
+    assert _run_ext(tmp_path, "--kind", "plan", "--prior", str(_prior_review(tmp_path))) == 0
+    assert seen["prior"] == "- [major] a.md:3: lone surrogates\n"
+    assert seen["target"] == "some code" and seen["kind"] == "plan"
+    assert _run_ext(tmp_path, "--kind", "plan") == 0  # round 1: no prior
+    assert seen["prior"] is None
+
+
+def test_external_review_sends_the_prior_to_the_reviewer_in_the_prompt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Through the real call: the subprocess seam receives the prompt on stdin.
+    import subprocess
+
+    inputs: list[bytes] = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        inputs.append(kwargs["input"])
+        return subprocess.CompletedProcess(argv, 0, stdout=json_approve, stderr="")
+
+    json_approve = '{"verdict":"approve","findings":[]}'
+    lib = external_review_cli.external_review
+    monkeypatch.setattr(lib.shutil, "which", lambda c: "/bin/" + c)
+    monkeypatch.setattr(lib.subprocess, "run", run)
+    prior = _prior_review(tmp_path)
+    assert _run_ext(tmp_path, "--kind", "plan", "--prior", str(prior)) == 0
+    (sent,) = inputs
+    expected = lib.build_prompt("some code", "plan", prior.read_text(encoding="utf-8"))
+    assert sent == expected.encode("utf-8")
+    assert b"PREVIOUS ROUND" in sent and b"lone surrogates" in sent
+
+
+@pytest.mark.parametrize("dangling", [False, True])
+def test_external_review_refuses_a_symlinked_prior(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    dangling: bool,
+) -> None:
+    _forbid_review(monkeypatch)
+    secret = tmp_path / "secret.txt"
+    if not dangling:
+        secret.write_text("not for a third party", encoding="utf-8")
+    link = tmp_path / "review-plan-1.md"
+    link.symlink_to(secret)
+    assert _run_ext(tmp_path, "--prior", str(link), "--force") == _EXIT_FAILED
+    err = capsys.readouterr().err
+    assert "refusing --prior" in err and "symlink" in err
+    assert "failed (refused-input)" in err
+
+
+def test_external_review_refuses_a_prior_through_a_symlinked_directory_in_the_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    _forbid_review(monkeypatch)
+    repo, _ = _repo_with_a_linked_directory(tmp_path)
+    target = repo / "plan.md"
+    target.write_text("x", encoding="utf-8")
+    prior = repo / "docs" / "link" / "plan.md"
+    assert _main_ext(repo, target, "--prior", str(prior)) == _EXIT_FAILED
+    err = capsys.readouterr().err
+    assert "refusing --prior" in err and "symlink inside the repo" in err
+
+
+@pytest.mark.parametrize("flag", ["--target", "--prior"])
+def test_external_review_refuses_a_double_slash_path_through_a_symlinked_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, flag: str
+) -> None:
+    """Review round 3: POSIX keeps a leading `//` as its own root, which a resolved repo never has,
+    so the walk never saw a step inside the repo and a link in it went unrefused."""
+    _forbid_review(monkeypatch)
+    repo, _ = _repo_with_a_linked_directory(tmp_path)
+    target = repo / "plan.md"
+    target.write_text("x", encoding="utf-8")
+    linked = "/" + str(repo / "docs" / "link" / "plan.md")
+    assert linked.startswith("//") and not linked.startswith("///")
+    args = ("--prior", linked) if flag == "--prior" else ()
+    tgt = target if flag == "--prior" else Path(linked)
+    assert _main_ext(repo, tgt, *args) == _EXIT_FAILED
+    err = capsys.readouterr().err
+    assert f"refusing {flag}" in err and "symlink inside the repo" in err
+
+
+@pytest.mark.parametrize("what", ["missing", "directory"])
+def test_external_review_refuses_a_prior_that_is_not_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, what: str
+) -> None:
+    _forbid_review(monkeypatch)
+    prior = tmp_path / "review-plan-1.md"
+    if what == "directory":
+        prior.mkdir()
+    assert _run_ext(tmp_path, "--prior", str(prior), "--force") == _EXIT_FAILED
+    err = capsys.readouterr().err
+    assert "prior review not found" in err and "failed (refused-input)" in err
+
+
+def test_external_review_refuses_a_prior_that_is_not_utf8(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    _forbid_review(monkeypatch)
+    prior = tmp_path / "review-plan-1.md"
+    prior.write_bytes(b"\xff\xfe not text")
+    assert _run_ext(tmp_path, "--prior", str(prior), "--force") == _EXIT_FAILED
+    assert "refusing --prior" in capsys.readouterr().err
+
+
+def _capture_prior(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    seen: dict[str, object] = {}
+    lib = external_review_cli.external_review
+
+    def fake_outcome(target: str, kind: str, **kwargs: object) -> object:
+        seen.update(kwargs)
+        return lib.ReviewOutcome(status="reviewed", review=_APPROVE)
+
+    monkeypatch.setattr(lib, "is_available", lambda c: True)
+    monkeypatch.setattr(lib, "review_outcome", fake_outcome)
+    return seen
+
+
+def test_external_review_reads_one_character_past_the_cap_and_no_more(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Security nit 3: the prompt carries PRIOR_MAX characters, so the file is not read whole. One
+    # more is read, so the prompt still says the review was cut. Bytes past the read bound are never
+    # decoded: an invalid one there does not refuse the file.
+    seen = _capture_prior(monkeypatch)
+    cap = external_review_cli.external_review.PRIOR_MAX
+    prior = tmp_path / "review-plan-1.md"
+    prior.write_bytes(b"a" * (4 * (cap + 1)) + b"\xff" + b"b" * 1_000_000)
+    assert _run_ext(tmp_path, "--prior", str(prior)) == 0
+    assert seen["prior"] == "a" * (cap + 1)
+    lib = external_review_cli.external_review
+    assert "was cut at" in lib.build_prompt("t", "plan", str(seen["prior"]))
+
+
+def test_external_review_accepts_a_multibyte_character_cut_at_the_read_bound(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = _capture_prior(monkeypatch)
+    bound = 4 * (external_review_cli.external_review.PRIOR_MAX + 1)
+    prior = tmp_path / "review-plan-1.md"
+    prior.write_bytes("é".encode() * (bound // 2 - 1) + b"x" + "€".encode() + b"tail")
+    assert _run_ext(tmp_path, "--prior", str(prior)) == 0
+    assert seen["prior"] == "é" * (external_review_cli.external_review.PRIOR_MAX + 1)
+
+
+def test_external_review_reads_a_short_prior_whole_with_text_newlines(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = _capture_prior(monkeypatch)
+    prior = tmp_path / "review-plan-1.md"
+    prior.write_bytes("- [major] a\r\n- [minor] b\rend €".encode())
+    assert _run_ext(tmp_path, "--prior", str(prior)) == 0
+    assert seen["prior"] == "- [major] a\n- [minor] b\nend €"
+
+
+@pytest.mark.parametrize("bad", [b"\xff", b"\xe2\x82"])  # a bad byte; a cut character at EOF
+def test_external_review_refuses_a_prior_with_invalid_utf8_inside_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+    bad: bytes,
+) -> None:
+    _forbid_review(monkeypatch)
+    prior = tmp_path / "review-plan-1.md"
+    prior.write_bytes(b"ok " + bad)
+    assert _run_ext(tmp_path, "--prior", str(prior), "--force") == _EXIT_FAILED
+    assert "refusing --prior" in capsys.readouterr().err
+
+
+def test_read_prior_closes_its_descriptor_when_fdopen_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prior = tmp_path / "review-plan-1.md"
+    prior.write_text("x", encoding="utf-8")
+    opened: list[int] = []
+    real_open = external_review_cli._open_regular
+
+    def tracked(path: Path) -> int:
+        opened.append(real_open(path))
+        return opened[-1]
+
+    def broken(*a: object, **k: object) -> object:
+        raise OSError(24, "Too many open files")
+
+    monkeypatch.setattr(external_review_cli, "_open_regular", tracked)
+    monkeypatch.setattr(external_review_cli.os, "fdopen", broken)
+    with pytest.raises(OSError):
+        external_review_cli._read_prior(prior, 10)
+    monkeypatch.undo()
+    with pytest.raises(OSError):  # EBADF: it was closed
+        os.fstat(opened[0])
+
+
+@pytest.mark.parametrize("flag", ["--target", "--prior"])
+def test_external_review_refuses_a_file_whose_parent_becomes_a_link_before_the_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, flag: str
+) -> None:
+    # Security nit 4: checked again just before the read, as --out is before the write.
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    (repo / "docs" / "real").mkdir(parents=True)
+    outside.mkdir()
+    for name in ("plan.md", "review-plan-1.md"):
+        (repo / "docs" / "real" / name).write_text("ours", encoding="utf-8")
+        (outside / name).write_text("not for a third party", encoding="utf-8")
+    lib = external_review_cli.external_review
+
+    def swap(command: str) -> bool:
+        (repo / "docs" / "real").rename(repo / "docs" / "moved")
+        (repo / "docs" / "real").symlink_to(outside)
+        return True
+
+    def fail(*a: object, **k: object) -> object:
+        raise AssertionError("the reviewer must not run")
+
+    monkeypatch.setattr(lib, "is_available", swap)
+    monkeypatch.setattr(lib, "review_outcome", fail)
+    target, prior = repo / "docs" / "real" / "plan.md", repo / "docs" / "real" / "review-plan-1.md"
+    extra = ["--prior", str(prior)] if flag == "--prior" else []
+    if flag == "--prior":
+        target = tmp_path / "plan.md"
+        target.write_text("x", encoding="utf-8")
+    assert _main_ext(repo, target, *extra) == _EXIT_FAILED
+    err = capsys.readouterr().err
+    assert f"refusing {flag}" in err and "symlink" in err
+
+
+def test_external_review_reports_the_previous_rounds_statuses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    from agentic_forge import handoff
+
+    statuses = [{"finding": "lone surrogates", "status": "addressed"}]
+    _ext(monkeypatch, available=True, result={**_APPROVE, "prior": statuses})
+    out = tmp_path / "review-plan-2.md"
+    prior = _prior_review(tmp_path)
+    assert _run_ext(tmp_path, "--prior", str(prior), "--out", str(out), "--force") == 0
+    printed = capsys.readouterr().out
+    assert "previous round:\n- [addressed] lone surrogates" in printed
+    art = handoff.load_artifact(out, expected_type="review")
+    assert art.header["prior"] == statuses
+
+
 @pytest.mark.parametrize(
     "reason", ["timeout", "process-failure", "invalid-output", "isolation-unsupported"]
 )
