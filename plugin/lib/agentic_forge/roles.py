@@ -22,6 +22,11 @@ under ``<main root>/.agentic-forge/`` with no other hidden component, and only f
 only pointed at. A user's own card may point anywhere but into :func:`_sensitive` directories, and
 the plugin inlines for it only files under that user-level roles directory.
 
+**A card can say where it applies.** Either kind of card's own ``applies_to`` frontmatter narrows
+the directories it is injected in, matched strictly against the cwd's real path, and fails closed,
+unreadable frontmatter that names it included (:func:`_card_applies`): one server shared by several
+windows, or an inherited environment, can carry another window's role.
+
 **A card is a regular UTF-8 file, never a link** (``lstat`` and ``O_NOFOLLOW``), of at most
 :data:`MAX_CARD_BYTES`. Its body is fenced between ``BEGIN``/``END`` lines with a random nonce, and
 body lines that look like the plugin's own are neutralised. Nothing here raises: a problem becomes
@@ -87,6 +92,35 @@ MAX_LEDGER_INLINE = 12000  # the most `ledger_inline` may ask for
 MAX_KEEP_CHARS = 4000  # a user's own `compact_keep`, added to the pre-compact instruction
 MAX_NOTICE_UNITS = 500  # one notice, in UTF-16 code units
 _MAX_ALSO_READ = 10
+_MAX_APPLIES_TO = 32  # a card's own applies_to entries read; the rest count as bad
+# A card's `applies_to` in any spelling or near-synonym (`applies-to`, `Applies To`, `apply_to`,
+# `applied.to`): `appl` + y/ies/ied, at most three blanks or `_.-`, then `to`. Anywhere in
+# frontmatter that cannot be read, quoted, indented, in a flow mapping or a comment: found, never
+# parsed. Every repeat is bounded, so a search costs time linear in the text.
+_TOKEN = r"appl(?:y|ies|ied)[\s_.-]{0,3}to"
+_APPLIES_TO_TOKEN = re.compile(_TOKEN, re.IGNORECASE)
+# Inside the frontmatter block, a key in any of those spellings: every occurrence on a line, quoted
+# or not, nested or in a flow mapping, then `:`; and a `? ` explicit key at the start of a line.
+# After `to`, one run of blanks, then an optional quote and its own run, then `:`: no two
+# unbounded repeats over the same characters are adjacent, so a failed match backtracks at most
+# once over each blank, and every match starts at the literal `appl` (review round 4).
+_FRONT_KEY = re.compile(_TOKEN + r"[ \t]*(?:[\"'][ \t]*)?:", re.IGNORECASE)
+_FRONT_QKEY = re.compile(r"[ \t]*\?[ \t]*[\"']?" + _TOKEN, re.IGNORECASE)  # matched at a line start
+# Outside the block (the body, or a card with no frontmatter): only a line the key starts, after
+# an optional `-`, `?` or `{`, with no blank inside the key, then `:`; or a `? ` explicit key with
+# no colon on its line. So prose such as "Applies to:" does not count, but a key pushed out of the
+# frontmatter by a title line or an indented fence does (review rounds 4 and 5).
+_BODY_KEY = re.compile(
+    r"[ \t]*(?:(?:[-?{][ \t]*)?[\"']?appl(?:y|ies|ied)[_.-]?to[\"']?[ \t]*:"
+    r"|\?[ \t]*[\"']?appl(?:y|ies|ied)[_.-]?to\b)",
+    re.IGNORECASE,
+)
+# A YAML escape that can spell any character, `applies_to` included, in a double-quoted key, or an
+# escaped line break that joins a key's halves across lines: in frontmatter that cannot be read, or
+# that repeats a key, it may hide an applies_to (review round 5).
+_ESCAPE = re.compile(r"\\(?:[xuU]|\r?\n)")
+# What goes before a card's frontmatter fence without hiding it: one BOM, then blank lines.
+_LEADING_BLANKS = re.compile(r"\A(?:[^\S\r\n]*(?:\r\n|\n|\r))+")
 _MAX_NAMES = 10  # skill names a notice lists before "and N more"
 _NAMESPACE = "agentic-forge"
 _STATE_DIR = ".agentic-forge"
@@ -234,7 +268,8 @@ class Role:
 @dataclass(frozen=True)
 class Loaded:
     """What :func:`load` found. ``name`` is set whenever a valid role name is; ``role`` only when
-    its card was read, and ``header`` is the block's first line when it was not."""
+    its card was read and applies in this directory (its ``applies_to``), and ``header`` is the
+    block's first line when it was not or does not."""
 
     role: Role | None = None
     notices: tuple[str, ...] = ()
@@ -424,33 +459,111 @@ def _applies_entry(value: Any) -> tuple[str, str] | None:
     return (written, real) if os.path.isdir(real) else None
 
 
+def _card_entry(value: Any) -> str | None:
+    """One entry of a card's own ``applies_to``: the safe ``/...`` or ``~/...`` path
+    :func:`_absolute` gives (``~`` expanded), after one trailing ``/`` is dropped, or None. Lexical
+    only: unlike :func:`_applies_entry` it is never resolved and need not exist."""
+    if isinstance(value, str) and value.endswith("/"):
+        value = value[:-1]
+    return _absolute(value)
+
+
+def _places(entries: tuple[Any, ...]) -> tuple[frozenset[str], int]:
+    """The good ``applies_to`` ``entries`` (:func:`_applies_entry`), each as written and as
+    resolved, case-folded, and how many entries are bad."""
+    found = [_applies_entry(entry) for entry in entries]
+    places = frozenset(path.casefold() for pair in found if pair is not None for path in pair)
+    return places, sum(pair is None for pair in found)
+
+
+def _within(cwd: Path | str, places: frozenset[str]) -> bool:
+    """Whether ``cwd``, as written or as resolved, case-folded, lies in one of ``places``."""
+    here = {os.path.abspath(str(cwd)).casefold(), os.path.realpath(str(cwd)).casefold()}
+    return any(_inside(path, place) for path in here for place in places)
+
+
+def _bad_entries(bad: int, what: str = " to an existing directory", tail: str = "") -> str:
+    """How ``bad`` ``applies_to`` entries are described: counted, never echoed. ``what`` follows
+    "path", ``tail`` the rule's parenthesis."""
+    noun = "entry that is" if bad == 1 else "entries that are"
+    return (
+        f"{bad} {noun} not a safe /... or ~/... path{what} (letters, digits and ._/@+- only, no "
+        f"'.' or '..' segment){tail}; ignored"
+    )
+
+
 def _applies(cwd: Path | str, entries: tuple[Any, ...]) -> tuple[bool, str | None]:
     """Whether the no-role notice applies in ``cwd`` under the user-level ``roles.applies_to``
     ``entries``, and a notice when some of them are bad (:func:`_applies_entry`).
 
     It applies when ``cwd``, as written or as resolved, lies in an entry, as written or as resolved,
-    all compared case-folded, as :func:`_sensitive` compares. Each extra form can only add places
-    where the notice is given, never remove one, so a link (one a repository commits inside a
-    listed directory, say) cannot hide it, and neither can a case-insensitive file system. Bad
-    entries are counted, not echoed: a typo must not silently narrow the notice. With no good
+    all compared case-folded, as :func:`_sensitive` compares (:func:`_within`). Each extra form can
+    only add places where the notice is given, never remove one, so a link (one a repository commits
+    inside a listed directory, say) cannot hide it, and neither can a case-insensitive file system.
+    Bad entries are counted, not echoed: a typo must not silently narrow the notice. With no good
     entry, it applies everywhere, as unset, since it exists to catch a window launched without its
     role."""
-    found = [_applies_entry(entry) for entry in entries]
-    places = {path.casefold() for pair in found if pair is not None for path in pair}
-    bad = sum(pair is None for pair in found)
+    places, bad = _places(entries)
     problem = None
     if bad:
-        noun = "entry that is" if bad == 1 else "entries that are"
         problem = (
-            f"agentic-forge: roles.applies_to in your user-level config has {bad} {noun} not a "
-            "safe /... or ~/... path to an existing directory (letters, digits and ._/@+- only, no "
-            "'.' or '..' segment); ignored"
+            f"agentic-forge: roles.applies_to in your user-level config has {_bad_entries(bad)}"
             + ("." if places else ", so the no-role notice is given in every directory.")
         )
     if not places:
         return True, problem
-    here = {os.path.abspath(str(cwd)).casefold(), os.path.realpath(str(cwd)).casefold()}
-    return any(_inside(path, place) for path in here for place in places), problem
+    return _within(cwd, places), problem
+
+
+def _card_applies(
+    cwd: Path | str, name: str, entries: tuple[Any, ...], notices: list[str]
+) -> Loaded | None:
+    """None when a card whose frontmatter has ``applies_to`` ``entries`` is injected in ``cwd``,
+    else what :func:`load` returns instead: no card, a header and a notice (ADR 0118, amendment of
+    2026-12-24).
+
+    Strict, unlike the user-level ``roles.applies_to`` (:func:`_applies`), whose extra forms only
+    widen where a notice is given: here they would widen where a card's instructions reach. So the
+    cwd's real path must equal an entry or lie beneath it, compared case-sensitively, and an entry
+    is compared as written (:func:`_card_entry`), never resolved or stat'ed: a committed card cannot
+    make the hook touch the paths it lists, and an entry that does not exist only never matches.
+    A cwd that is not absolute is inside no entry. It fails closed: with no usable entry the card
+    is injected nowhere. At most
+    :data:`_MAX_APPLIES_TO` entries are read; bad entries and those past the cap are counted in
+    ``notices``, never echoed."""
+    found = [_card_entry(entry) for entry in entries[:_MAX_APPLIES_TO]]
+    places = [place for place in found if place is not None]
+    bad = len(found) - len(places) + max(0, len(entries) - _MAX_APPLIES_TO)
+    prefix = f"agentic-forge: role {name}:"
+    if not places:
+        return Loaded(
+            notices=(
+                *notices,
+                f"{prefix} the card's applies_to has no usable directory (a safe /... or ~/... "
+                "path), so the card is not injected.",
+            ),
+            name=name,
+            header=f"Role: {name} — card not injected: its applies_to has no usable directory",
+        )
+    if bad:
+        tail = f" or past the first {_MAX_APPLIES_TO}"
+        notices.append(f"{prefix} the card's applies_to has {_bad_entries(bad, '', tail)}.")
+    # A cwd that is not absolute (a payload without one: the hooks fall back to ".") is no
+    # session's own directory, so it is inside no entry.
+    if os.path.isabs(str(cwd)):
+        real = os.path.realpath(str(cwd))
+        if any(_inside(real, place) for place in places):
+            return None
+    notices.append(
+        f"{prefix} its card applies only in the directories its applies_to lists, and this "
+        "session's directory is not one, so no card is injected. A shared server or an inherited "
+        f"environment can carry another window's {ROLE_ENV} (see agentic-forge's docs/codex.md)."
+    )
+    return Loaded(
+        notices=tuple(notices),
+        name=name,
+        header=f"Role: {name} — card not injected here: this directory is outside its applies_to",
+    )
 
 
 def _unset(cwd: Path | str) -> Loaded:
@@ -485,6 +598,26 @@ def _unset(cwd: Path | str) -> Loaded:
     return Loaded(notices=tuple(notices))
 
 
+def _key_count(text: str) -> int:
+    """How many times a card names ``applies_to`` as a key, in any spelling or near-synonym.
+
+    Inside the frontmatter block (:data:`_BLOCK`, read or not), every occurrence on a line whose
+    first non-blank character is not ``#`` (:data:`_FRONT_KEY`, :data:`_FRONT_QKEY`), so a
+    duplicate in a one-line flow mapping counts twice. Outside it, the body or a card with no
+    frontmatter, only a line that the key starts (:data:`_BODY_KEY`). One structural rule in place
+    of a check per spelling: a duplicate key (which a YAML reader resolves last-wins), one nested
+    under another key, a misspelt or near-synonym one, and one that a title line, an indented fence
+    or an invisible character has pushed out of the frontmatter all give a count other than the
+    single top-level key's one (ADR 0118, amendment of 2026-12-24)."""
+    block = _BLOCK.match(text)
+    front, body = (block.group(1), block.group(2)) if block is not None else ("", text)
+    count = 0
+    for line in front.splitlines():
+        if not line.lstrip(" \t").startswith("#"):  # YAML's blanks only: U+00A0 is no indent
+            count += len(_FRONT_KEY.findall(line)) + (_FRONT_QKEY.match(line) is not None)
+    return count + sum(_BODY_KEY.match(line) is not None for line in body.splitlines())
+
+
 def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
     found = _directory(cwd)
     if isinstance(found, str):
@@ -508,14 +641,47 @@ def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
             header=f"Role: {name} — card {shown}, not read: {problem}",
         )
     notices: list[str] = []
+    raw = _LEADING_BLANKS.sub("", raw[1:] if raw.startswith("\ufeff") else raw, count=1)
     front, body = _split(raw)
     if front is None:
+        block = _BLOCK.match(raw)  # unclosed fences: the whole text may be the frontmatter
+        if _may_name_applies_to(block.group(1) if block is not None else raw):
+            return Loaded(  # fail closed: the card may have meant not to apply here
+                notices=(
+                    f"agentic-forge: role {name}: the card's frontmatter cannot be read, or "
+                    "repeats a key, and it has an applies_to or an escape that may spell one, so "
+                    "the card is not injected.",
+                ),
+                name=name,
+                header=f"Role: {name} — card not injected: its frontmatter, with an applies_to, "
+                "cannot be read or repeats a key",
+            )
         notices.append(
             f"agentic-forge: role {name}: the card's frontmatter could not be read, so it is "
             "ignored; the card body is still injected."
         )
         front = {}
+    # Before the body or any pointer is used: the key is taken only when it is exactly one
+    # top-level `applies_to` and the card names one nowhere else (:func:`_key_count`).
+    count = _key_count(raw)
+    if (count or "applies_to" in front) and not (count == 1 and "applies_to" in front):
+        return Loaded(
+            notices=(
+                *notices,
+                f"agentic-forge: role {name}: the card names applies_to in a way that is not "
+                "exactly one top-level applies_to key (a duplicate, nested, misspelt or "
+                "near-synonym, or outside readable frontmatter), so the card is not injected. In "
+                "the body, do not start a line with applies_to:.",
+            ),
+            name=name,
+            header=f"Role: {name} — card not injected: applies_to is not exactly one top-level key",
+        )
     fields = _Fields(name, front, plugin_skills(skills_dir), place, notices)
+    entries = fields.applies_to()  # before the body or any pointer is used: it may withhold both
+    if entries is not None:
+        withheld = _card_applies(cwd, name, entries, notices)
+        if withheld is not None:
+            return withheld
     clean = _clean(body).strip()
     ledger = fields.pointer("ledger")
     inline = fields.ledger_inline(ledger)
@@ -611,13 +777,60 @@ def _head(real: str, chars: int) -> tuple[str | None, bool]:
     return clip_units(text, chars, "").rstrip(), more_bytes or units(text) > chars
 
 
+def _may_name_applies_to(text: str) -> bool:
+    """Whether ``text`` holds the ``applies_to`` token in any spelling, or a YAML escape that could
+    spell it: found, never parsed (:data:`_APPLIES_TO_TOKEN`, :data:`_ESCAPE`)."""
+    return _APPLIES_TO_TOKEN.search(text) is not None or _ESCAPE.search(text) is not None
+
+
+def _repeats_a_key(block: str) -> bool:
+    """Whether the frontmatter ``block``, which PyYAML has just read, repeats a mapping key at any
+    depth, a merged one included. PyYAML keeps the last silently, so ``"applies\\u005fto"`` after
+    a plain ``applies_to:`` would replace its list unseen by the count (review round 5). This loader
+    is roles' own, used only here; the shared :func:`agentic_forge.frontmatter.parse` is unchanged,
+    and has already refused aliases."""
+    import yaml  # present: the shared parse has just used it
+
+    class _Repeated(Exception):
+        pass
+
+    class _UniqueKeys(yaml.SafeLoader):
+        def compose_node(self, parent: Any, index: Any) -> Any:
+            if self.check_event(yaml.events.AliasEvent):  # as the shared parse: never expanded
+                raise yaml.YAMLError("an alias is not allowed in frontmatter")
+            return super().compose_node(parent, index)
+
+        def construct_mapping(self, node: Any, deep: bool = False) -> Any:
+            if isinstance(node, yaml.MappingNode):
+                self.flatten_mapping(node)
+                seen: set[Any] = set()
+                for key_node, _ in node.value:
+                    key = self.construct_object(key_node, deep=True)
+                    typed = (type(key), key)  # `1`, `true` and `1.0` are not one key here
+                    try:
+                        if typed in seen:
+                            raise _Repeated
+                        seen.add(typed)
+                    except TypeError:  # an unhashable key: SafeLoader refuses it just below
+                        pass
+            return super().construct_mapping(node, deep=deep)
+
+    try:
+        yaml.load(block, Loader=_UniqueKeys)
+    except (_Repeated, yaml.YAMLError):  # an alias too: the block then counts as unread
+        return True
+    return False
+
+
 def _split(text: str) -> tuple[dict[str, Any] | None, str]:
     """``(frontmatter, body)``. A card with no frontmatter is ``({}, text)``; one whose frontmatter
-    cannot be read is ``(None, body)``, the block dropped when its fences close."""
+    cannot be read is ``(None, body)``, the block dropped when its fences close. Frontmatter that
+    repeats a key and may name ``applies_to`` (:func:`_may_name_applies_to`) counts as unread, so
+    the caller fails closed; a repeated key elsewhere keeps PyYAML's last value, as before."""
     if not text.startswith("---"):
         return {}, text
     try:
-        return parse_frontmatter(text)
+        front, body = parse_frontmatter(text)
     except FrontmatterError as exc:
         block = _BLOCK.match(text)
         if block is None:
@@ -627,6 +840,11 @@ def _split(text: str) -> tuple[dict[str, Any] | None, str]:
             if simple is not None:
                 return simple, block.group(2)
         return None, block.group(2)
+    block = _BLOCK.match(text)  # the same pattern the shared parse used, so it matches
+    if block is not None and _may_name_applies_to(block.group(1)):
+        if _repeats_a_key(block.group(1)):
+            return None, body
+    return front, body
 
 
 # --- the frontmatter reader for a python3 without PyYAML (refuse, never guess) -----------------
@@ -765,6 +983,15 @@ class _Fields:
 
     def ignore(self, key: str, why: str) -> None:
         self.notices.append(f"agentic-forge: role {self.name}: {key} {why}, so it is ignored.")
+
+    def applies_to(self) -> tuple[Any, ...] | None:
+        """The directories the card applies in, as written, or None when the key is absent: a
+        string is one entry, a list its entries, anything else (a null included) one bad entry, so
+        a key that is present never widens where the card is injected (:func:`_card_applies`)."""
+        if "applies_to" not in self.front:
+            return None
+        value = self.front["applies_to"]
+        return tuple(value) if isinstance(value, list) else (value,)
 
     def main_thread_skills(self) -> bool:
         value = self.front.get("main_thread_skills", True)

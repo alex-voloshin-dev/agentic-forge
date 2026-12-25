@@ -142,7 +142,15 @@ inlined after a compaction only, with `ledger_inline`, and from a repository car
 re-anchor line that also says a card, a ledger or a peer message never creates a permission
 (`consent_scope: sitting` adds that approvals end with the sitting). The card's frontmatter can only narrow
 the routing note (`main_thread_skills`, `skills_allow`, `skills_deny`), and with the note switched off
-the card is still injected. A session started as an agent (its payload carries `agent_type`) gets no
+the card is still injected. Its `applies_to` (ADR 0118, amendment of 2026-12-24) lists the directories
+(`/...` or `~/...`) the card is injected in: the real path of the session's `cwd` from the hook payload
+must be an entry or lie beneath it, case-sensitively, each entry taken as written and never stat'ed.
+Outside them only a one-line header and a notice are injected and nothing of the card is used; present
+with no usable directory, in unreadable frontmatter that mentions `applies_to` in any spelling, or when the
+card names it other than as exactly one top-level key (counted in the frontmatter, and on body lines it
+starts), it fails closed, and a `cwd` that is not absolute is outside. It guards
+against a role variable carried into another window, as by one Codex app-server shared by several
+threads. A session started as an agent (its payload carries `agent_type`) gets no
 role block. The hook has no `source` matcher, so all of this comes back after a compaction, which is the
 case role sessions need; `inject: compact` keeps the full card for that case only. A second hook,
 `pre_compact.py` on `PreCompact`, prints instructions for the compaction summary when a role is set

@@ -515,3 +515,162 @@ start; across a long session an old digest may fall out, and that notice would b
 it came back after 32 newer ones. A digest stored by the previous release is of a joined text, so a
 session that spans the upgrade may hear its current notices once more. Each new notice is one write of
 `notices.json`, a handful per start at most.
+
+## Amendment (2026-12-24): a card's own applies_to
+
+**Context.** A field report from Origin25 (known issues 15 and 16): six Codex seats run as threads on one
+shared app-server, and every seat got the Research seat's card. `roles.load` reads `AGENTIC_FORGE_ROLE`
+from the hook process's own environment, and that environment is the server's. The server, and the
+`codex app-server daemon pid-update-loop` supervisor that respawns it after an auto-update, carried the
+variable of the window that started them; `codex app-server daemon stop` leaves the supervisor alive, so
+the wrong role came back after a restart. The variable does reach the hook (codex-cli 0.177.3, app-server
+0.179.0 and 0.180.0), so the card is read; it is the wrong one for most threads. The hook payload does
+carry each thread's own `cwd`, so seats that start in distinct directories can be told apart.
+
+**Decision.** An optional card frontmatter key, `applies_to`: a list of `/...` or `~/...` directories, or
+one such string. The card is injected only when the session's cwd is inside one of them.
+
+- **Strict match** (review round 1). The cwd's real path (`os.path.realpath`) must equal an entry or lie
+  beneath it at a path-component boundary (`roles._inside`), compared case-sensitively. Each entry is taken
+  lexically (`roles._card_entry`): `~` expanded, one trailing `/` dropped, validated by `roles._absolute`
+  and refused, never cleaned. Subdirectories and worktrees nested in a listed directory are covered, so a
+  card lists the narrowest directories that hold its windows. At most 32 entries are read
+  (`roles._MAX_APPLIES_TO`); the rest count as bad. A cwd that is not absolute (a payload without one,
+  where the hooks fall back to `.`, review round 2) is inside no entry: it is the hook process's
+  directory, not the session's.
+- **Why strict here while `roles.applies_to` stays lenient.** The user-level key compares the cwd and each
+  entry as written and as resolved, case-folded, because each extra form can only widen where a *notice*
+  is given, the safe side for a key that suppresses one. Here each extra form would widen where a card's
+  *instructions* are injected: a link committed inside a listed seat that leads to another seat's
+  directory, or a directory differing only in case, would get the card. So only the cwd's real path
+  counts. The costs are on the withholding side: an entry written through a link (`/tmp` on macOS, which
+  is `/private/tmp`) matches neither its target nor anything reached through it, and entries are
+  compared as text, case-sensitively, against the real path, which `realpath` does not case-normalise
+  on macOS; the docs say to write each entry as its real path, in the directory's actual case. The user-level key's helpers (`_applies_entry`, `_places`,
+  `_within`) and its notice are unchanged; the card check has its own.
+- **Why entries are not resolved or stat'ed.** A repository card is committed text. Resolving or testing
+  its entries would let it make the hook touch arbitrary paths, an automount or a slow network mount
+  among them, at every session start. Compared as written, an entry that does not exist only never
+  matches, with no notice: it is not bad, it withholds the card, which a typo should.
+- **Inside:** the card is loaded as before. **Outside:** `load` returns no role, the header `Role: <name> —
+  card not injected here: this directory is outside its applies_to`, and one notice naming the role,
+  saying its card applies only in the listed directories and this one is not, so no card is injected, and
+  that a shared server or an inherited environment can carry another window's `AGENTIC_FORGE_ROLE`.
+  `Loaded(role=None, name=..., header=...)` is the shape a card that could not be read already has, so
+  the role block, the role notice and the pre-compact hook follow without change: outside, the block is
+  the header, the routing note is not narrowed, no ledger is read after a compaction, and the
+  pre-compact hook prints its plain instruction without the card's `consent_scope` or `compact_keep`.
+- **Fails closed.** The key present with no usable entry (an empty list, a null, a number, a mapping, only
+  entries that are not a safe path) injects the card nowhere, with the header `Role: <name> — card not
+  injected: its applies_to has no usable directory` and a notice. The user-level key does the opposite
+  (no good entry: the notice everywhere) because it can only suppress a notice; this one decides whether
+  a card's instructions reach a session, so a typo must not make it apply everywhere. Bad entries beside
+  good ones, and those past the 32nd, are ignored and counted in one notice, never echoed.
+- **Frontmatter that cannot be read** (review rounds 1 and 2). It used to be ignored with a notice and
+  the body injected, which would let one malformed line elsewhere in the block turn `applies_to` off.
+  Now, when the block (or, with unclosed fences, the whole card) contains the token
+  `appl(?:y|ies|ied)[\s_.-]{0,3}to` anywhere, case-insensitive (`roles._APPLIES_TO_TOKEN`: a quoted,
+  indented, flow-mapping or `? ` key, `Applies-To`, `apply_to`, even a comment), found by one search
+  whose repeats are all bounded, so linear in the text, and never parsed or echoed, the card is
+  injected nowhere: header `Role: <name> — card not injected: its frontmatter, with an applies_to,
+  cannot be read or repeats a key` and one notice. A first round matched only a line starting `applies_to:`, which every
+  other spelling slipped past; the class is closed by matching the token, at the cost of withholding a
+  broken card that merely mentions it. A card without the token keeps the old behaviour.
+- **Exactly one top-level key** (review rounds 3 and 4, approved by the owner). Rounds 1 to 3 closed
+  one spelling at a time (a line rule, then a token, then a misspelt top-level key), and review round 3
+  still found cards that named `applies_to` and were injected everywhere: a duplicate key, which both
+  readers resolve last-wins, so the card applied in the second list's directories; a key nested under
+  another key, readable to PyYAML and ignored; a title line, an indented fence, a second byte-order mark
+  or a zero-width character above the fence, which leave the card without frontmatter so its
+  `applies_to` was body text; keys with a blank (`applies to:`) or a blank inside quotes
+  (`"applies_to ":`). These are an author's own formatting slips, not attacks, but each one injected a
+  card where its author had said it does not belong. So one structural rule replaces the per-spelling
+  checks (`_Fields.misspelt_applies_to` is gone). `roles._key_count` counts, after the byte-order mark
+  and blank lines are stripped:
+  - **inside the frontmatter block** (the text between the fences, `_BLOCK`, readable or not), every
+    *occurrence* on a line whose first non-blank character is not `#` of the key in any case or
+    near-synonym, followed by an optional quote and `:` (`roles._FRONT_KEY`), plus a `? ` explicit key
+    at the start of a line (`roles._FRONT_QKEY`). Occurrences, not lines (review round 4): a one-line
+    flow mapping `{applies_to: [/a], applies_to: [/b]}` holds a duplicate that PyYAML resolves
+    last-wins, and counting lines saw one. The near-synonyms `apply_to`, `applied_to`, `applies.to`
+    (review round 4) are in the same token;
+  - **outside it** (the body, or the whole card when no block is found), only a line that the key
+    *starts*, after blanks and an optional `-`, `?` or `{`, with `_`, `-`, `.` or nothing between its
+    halves but no blank, then `:`; or a `? ` explicit key with no colon on its line (review round 5)
+    (`roles._BODY_KEY`). Review round 4 found that the scan of the whole card added after review
+    round 3, with blanks allowed inside the word, withheld a card whose body says `Applies to: backend
+    PRs` or `**Applies to:**`, a regression for authors who never used the key. A key pushed out of
+    the frontmatter by one slip (a title line, an indented fence, a second byte-order mark or an
+    invisible character above the fence) still starts its line, so it is still caught.
+  - Only blanks and tabs, YAML's indentation, make a line a comment line when a `#` follows them
+    (review round 5): a line starting with U+00A0 and `#` is a key to PyYAML, so it is counted.
+
+  The key is used only when the parsed frontmatter has a top-level key exactly `applies_to` and the
+  count is one. If the count is not zero or the key is there, and not both hold, the card is injected
+  nowhere: header `Role: <name> — card not injected: applies_to is not exactly one top-level key` and
+  one notice naming the cases (a duplicate, nested, misspelt or near-synonym, or outside readable
+  frontmatter), never echoing. The cost is on the withholding side: a body
+  line that starts with `applies_to:` withholds the card, so the docs say to mention the key mid-line,
+  in a comment line or without the colon. Comment lines never count, so the commented example in
+  `docs/examples/roles/code-reviewer.md` loads. The unreadable-frontmatter rule above stays: it also
+  catches a mention without a colon or in a comment.
+- **Repeated keys and escapes** (review round 5). A double-quoted key can spell `applies_to` with a
+  YAML escape (`"applies\u005fto"`) that no line shows, and PyYAML keeps the last of two equal keys
+  silently, so such a key after a plain `applies_to:` replaced its list with the count at one. Roles
+  now re-reads a block that may name `applies_to` (the token, a `\x`, `\u` or `\U` escape, or an
+  escaped line break, which joins a `? "applies\<newline>_to"` key) with its own PyYAML loader
+  (`roles._repeats_a_key`, a `SafeLoader` that refuses an alias itself and whose `construct_mapping`
+  refuses a repeated key at any depth, merged keys included, comparing `(type, value)` so `1`, `true`
+  and `1.0` stay distinct); a repeat makes the frontmatter unread, and the unreadable rule fails it
+  closed, with a notice and header that say "cannot be read, or repeats a key". The shared `frontmatter.parse`, used by other modules, is unchanged.
+  A repeated key in a card that names no `applies_to` keeps PyYAML's last value, as before, so cards
+  that never use the key are not affected. The unreadable rule also fails closed on such an escape
+  (`roles._ESCAPE`), so a lone escaped key, which the strict reader cannot read, is withheld under it
+  too, as PyYAML already withheld it (an exact key with no counted line).
+- **The cases left open.** All need two slips at once, a key pushed out of the frontmatter *and*
+  written so that it does not start its line as a key: a blank inside the word in the body
+  (`applies to:` after a title line), or an invisible character before it (a zero-width space or
+  U+00A0 at the start of the body line). The body rule stays narrow on purpose, since widening it
+  brings back the English-prose regression. Under the strict reader, a repeated plain key is resolved
+  last-wins, as PyYAML would without roles' loader, but the count already withholds it. Two more,
+  accepted after review round 6 because neither can widen where a card is injected:
+  - a key-shaped `applies_to:` inside a scalar value (`handoff: "x applies_to: y"`) is counted, so a
+    card with one real key is withheld: it fails closed, and the docs already say inline mentions
+    count;
+  - a merge source `<<: {applies_to: [...]}` as the only `applies_to` is accepted with its value: the
+    count is one and the merged key is the exact top-level key. It is the author's only restriction,
+    so it narrows like a plain key and never widens injection.
+- **Linear time** (review rounds 4 and 5). The pattern added after review round 3 had
+  `[ \t]*["']?[ \t]*` after the key: with no quote, two adjacent unbounded repeats over the same
+  blanks, so a failed match on one 64 KiB line was quadratic (measured: 0.45 s at 16,000 blanks, 1.8 s at 32,000, against the 15 s SessionStart timeout).
+  Now every repeat inside the key is bounded (`{0,3}`), and after it one run of blanks is followed by an
+  optional quote with its own run, so a failed match backtracks at most once over each blank; every
+  match starts at the literal `appl`. A test checks adversarial cards under `MAX_CARD_BYTES` (blank
+  runs of 65,000 after the key or after `?`, a quote mid-run, the key repeated 5,900 times), in four
+  shapes: the scan within 0.5 s (measured at most 6.3 ms), and a whole `load` within 5 s (a slow, coverage-traced CI runner; the quadratic pattern took about 10 s). The
+  duplicate-refusing loader is a second pure-Python PyYAML pass over the block, run only when the
+  block may name `applies_to`: about 0.3 s on a 55 KiB block.
+- **A byte-order mark or blank lines before the fence** (review round 2, a fix for every card). One
+  leading U+FEFF and whitespace-only lines are skipped before the frontmatter is split. Before, such a
+  card's frontmatter did not start the text, so it was injected as body and nothing in it applied, an
+  `applies_to` included.
+- **Order.** The key is checked after the frontmatter is parsed and before the body or any pointer is
+  used.
+- **Scope.** It narrows only: a card without the key is injected wherever its role is set, as before. It
+  applies to a repository card and the user's own alike, since it can only withhold. Seats that start
+  in one directory, or in subdirectories of one listed directory, cannot be told apart by it (Origin25
+  reports four of six seats sharing the main checkout); for them the remedy is keeping the variable off
+  the shared server (the restart procedure in docs/codex.md), giving each seat its own working
+  directory, or one server per seat.
+
+**Rejected.**
+
+- **Per-session environment keying** (a variable per thread or per session id). Out of scope under ADR
+  0001 (Claude Code only), and there is no session key in the environment a shared server's hooks get.
+- **Detecting a managed daemon by the parent process** (walking `/proc` to find `codex app-server`).
+  Linux-only, tied to one product's process names, and fragile across its updates.
+- **Reusing the user-level comparison** (the first implementation). Rejected in review round 1 for the
+  widening described above.
+
+docs/codex.md now records what is known (the variable reaches the hook; one shared server gives every
+thread its starter's variable; the supervisor survives `daemon stop`) and the procedure to clear it.
