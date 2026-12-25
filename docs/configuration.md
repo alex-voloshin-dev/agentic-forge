@@ -1,6 +1,6 @@
 # Configuration
 
-**Requirements.** Supported: Claude Code 2.1.323 or later (about the last month,
+**Requirements.** Supported: Claude Code 2.1.332 or later (about the last month,
 [ADR 0119](architecture/decisions/0119-supported-claude-code-versions.md)). Older versions are not
 supported even where the plugin still loads. The floor is `engines["claude-code"]` in
 `plugin/.claude-plugin/plugin.json`, moved up at each release; nothing here configures it.
