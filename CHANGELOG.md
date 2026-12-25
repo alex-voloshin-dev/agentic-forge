@@ -7,6 +7,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+## [2026.12.6] - 2026-12-25
+
 ### Added
 
 - **A role card can say which directories it applies in** (ADR 0118, amendment of 2026-12-24; Origin25 field report,
@@ -37,6 +39,10 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ### Changed
 
+- **Supported Claude Code is now 2.1.332 or later** (ADR 0119; breaking for 2.1.323 to 2.1.331). The floor in
+  `plugin/.claude-plugin/plugin.json` (`engines["claude-code"]`) moves to the version current on 2026-11-25, a month
+  before this release; Claude Code 2.1.323 and later refuse to install, update or load the plugin below it. No code,
+  test or doc branch existed only for the versions dropped.
 - **Behaviour change: a role card whose body has a line starting with `applies_to:` is no longer injected** (ADR
   0118, amendment of 2026-12-24). Such a line is read as a key pushed out of the frontmatter (by a title line or an
   indented fence above it), so the card fails closed, with a notice, even if it never meant the key. Mention it

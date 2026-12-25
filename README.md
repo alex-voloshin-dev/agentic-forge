@@ -16,7 +16,7 @@ Claude Code loads automatically when they are relevant. It is built on three com
 
 ## Install
 
-Supported: Claude Code 2.1.323 or later (about the last month,
+Supported: Claude Code 2.1.332 or later (about the last month,
 [ADR 0119](docs/architecture/decisions/0119-supported-claude-code-versions.md)). Older versions are not
 supported even where the plugin still loads; update Claude Code (`claude update`). The floor is declared
 as `engines["claude-code"]` in `plugin/.claude-plugin/plugin.json` and moves up at each release.
