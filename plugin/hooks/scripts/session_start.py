@@ -117,12 +117,17 @@ _VAULT_TRIMMED = (
 )
 
 
+def _vault_pointer(cwd: str) -> str:
+    """The line a trimmed vault map ends with, and all of it when nothing else fits."""
+    return _VAULT_TRIMMED.format(vault=os.path.abspath(vault.vault_path(cwd)))
+
+
 def _fit_vault(summary: str, room: int, cwd: str = ".") -> str:
     """``summary`` whole if it fits in ``room`` units, else its first lines and a pointer to the
     vault's absolute path, or just the pointer, or nothing: the first thing the budget takes."""
     if roles.units(summary) <= room:
         return summary
-    pointer = _VAULT_TRIMMED.format(vault=os.path.abspath(vault.vault_path(cwd)))
+    pointer = _vault_pointer(cwd)
     kept: list[str] = []
     for line in summary.rstrip("\n").split("\n"):
         if roles.units("\n".join([*kept, line, pointer])) > room:
@@ -171,18 +176,22 @@ def build_context(
     read it already. The vault map follows when there is one.
 
     The budget, by priority: the routing note and the role block's first line, pointers and
-    re-anchor line are never cut; then the card body; then the ledger's inlined head; the vault map
-    takes what is left, trimmed with a pointer. With no role set and a vault map that fits, the
-    output is what it was before roles existed."""
+    re-anchor line are never cut; then the card body; then the ledger's inlined head, whole or its
+    longest first part that fits (``roles.render``); the vault map takes what is left, trimmed with
+    a pointer. The room of that pointer line is kept out of the role block's, so a session with a
+    vault still learns it has one. With no role set and a vault map that fits, the output is what
+    it was before roles existed."""
     if _is_agent(agent_type):
         loaded = roles.Loaded()
     elif loaded is None:
         loaded = roles.load(cwd, source=source)
     note = routing_note(role=loaded.role) if settings.resolve(cwd).routing_note_enabled else ""
+    summary = vault.session_summary(cwd)
     room = budget - (roles.units(note) + 2 if note else 0)
+    if summary.strip():
+        room -= roles.units(_vault_pointer(cwd)) + 2  # the vault map's last line, kept for it
     card = roles.render(loaded, source=source, budget=room)
     head = "\n\n".join(p for p in (note, card) if p.strip())
-    summary = vault.session_summary(cwd)
     if summary.strip():
         summary = _fit_vault(summary, budget - (roles.units(head) + 2 if head else 0), cwd)
     context = "\n\n".join(p for p in (head, summary) if p.strip())

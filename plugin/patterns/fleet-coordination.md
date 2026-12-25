@@ -129,7 +129,7 @@ skills_allow: [code-review]    # the routing note names only these skills
 skills_deny: [release]         # advice: the note adds "this role should not run: ..."
 inject: always                 # or compact: the whole card only after a compaction
 ledger: .agentic-forge/ledgers/reviewer.md   # a pointer, read at every start
-ledger_inline: 3000            # after a compaction, inline its first 3,000 characters
+ledger_inline: 3000            # after a compaction, inline its first 3,000 characters (what fits)
 also_read: [.agentic-forge/ledgers/standing-limits.md, 'board:fleet/standing-limits']
 handoff: board:roles/reviewer/handoff   # where the latest handoff is: a pointer, never read
 compact_keep: .agentic-forge/ledgers/reviewer-keep.md   # re-read after a compaction

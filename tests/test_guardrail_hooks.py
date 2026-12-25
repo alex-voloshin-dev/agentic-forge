@@ -267,10 +267,30 @@ def test_budget_allows_then_warns_then_blocks(monkeypatch, tmp_path: Path, tool:
     assert budget.decide(payload, soft=2, hard=4) == guardrails.ALLOW  # 1
     assert budget.decide(payload, soft=2, hard=4) == guardrails.ALLOW  # 2: at the soft cap
     warned = budget.decide(payload, soft=2, hard=4)  # 3: past the soft cap
-    assert not warned.block and "warning: 3 subagents" in warned.message
-    assert not budget.decide(payload, soft=2, hard=4).block  # 4: at the hard cap
+    assert not warned.block and warned.message == (
+        "warning: 3 subagents this session (soft cap 2, hard cap 4: 1 more before spawns are "
+        "blocked)"
+    )
+    last = budget.decide(payload, soft=2, hard=4)  # 4: at the hard cap
+    assert not last.block and last.message == (
+        "warning: 4 subagents this session (soft cap 2, hard cap 4: the next spawn is blocked)"
+    )
     blocked = budget.decide(payload, soft=2, hard=4)  # 5: past the hard cap
     assert blocked.block and "subagent budget exceeded (5 > hard cap 4)" in blocked.message
+
+
+def test_budget_warning_names_the_hard_cap_and_the_spawns_left(tmp_path: Path) -> None:
+    """The field case (a review seat before a fan-out): at 41 of 50, 9 spawns are left."""
+    counter = tmp_path / "agentic-forge-budget-review"
+    counter.write_text("40", encoding="utf-8")
+    warned = guardrails.bump_and_check(counter, soft=25, hard=50)
+    assert not warned.block and warned.message == (
+        "warning: 41 subagents this session (soft cap 25, hard cap 50: 9 more before spawns are "
+        "blocked)"
+    )
+    for _ in range(9):  # the nine it promised are let through
+        assert not guardrails.bump_and_check(counter, soft=25, hard=50).block
+    assert guardrails.bump_and_check(counter, soft=25, hard=50).block  # the 51st
 
 
 @pytest.mark.parametrize("tool", NOT_SUBAGENT_TOOLS + MCP_TOOLS)

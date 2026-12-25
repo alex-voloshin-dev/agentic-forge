@@ -223,8 +223,8 @@ The reviewer, the security engineer and codex reviewed `374135c`. What changed:
   with a file pointer, which would make the role's instructions vanish. The whole SessionStart
   `additionalContext` stays under 9,500 characters, and so does the PreCompact output. The routing note
   and the role block's first line, pointers and re-anchor line are never cut. Then comes the card body,
-  then the ledger copy (replaced by a pointer note when it does not fit). The vault map takes what is
-  left, trimmed with a pointer.
+  then the ledger copy (replaced by a pointer note when it does not fit; since the 2026-12-25 amendment, cut
+  to its longest first part that fits first). The vault map takes what is left, trimmed with a pointer.
 - **No planted approvals (M3).** PreCompact output becomes summary instructions, so a repository's
   `compact_keep` inlined there could plant "the owner approved X". A repository card's `compact_keep` is
   now a pointer ("After compaction, re-read <path>."). Only the user's own card's is inlined, fenced and
@@ -674,3 +674,40 @@ one such string. The card is injected only when the session's cwd is inside one 
 
 docs/codex.md now records what is known (the variable reaches the hook; one shared server gives every
 thread its starter's variable; the supervisor survives `daemon stop`) and the procedure to clear it.
+
+## Amendment (2026-12-25): the ledger head is cut to fit, not dropped whole
+
+**The gap.** After a compaction, a card with `ledger_inline` gets the ledger's first characters, fitted to
+the 9,500-unit session context (review round 1, M2). When the routing note, the card and the whole head
+did not fit, the head was dropped whole ("ledger head not inlined: …"), the body was kept, and the vault
+map took the room that was left. So three f4ai role windows (product-manager, architect, a migration
+developer) came back from a compaction with a knowledge list and no ledger rows, although the ledger is
+what says where the work stands. Their wish: give the ledger priority over the knowledge list, or inline
+its first part.
+
+**Decision.** The priority is unchanged (routing note and the role block's fixed lines, then the card
+body, then the ledger head, then the vault map), but the head is no longer all or nothing. When the whole
+head does not fit, `roles.render` inlines its longest first part that does, cut at a line end. When no
+line end leaves at least `MIN_LEDGER_HEAD` (400 UTF-16 units, a heading and a few rows), which happens
+when the first line, or a paragraph written as one line, is longer than the room, it is cut at a
+character instead. The part is fenced as the whole head is, with the same nonce and note, and followed by
+`ledger head cut at X of Y chars to fit the session context — read <path> for the rest` (X and Y in
+UTF-16 units, Y the head `ledger_inline` asked for). Only when not even 400 units fit is the head left
+out with the old "not inlined" line, and the body cut as before. The vault map, last, takes what is left:
+with a big card and a big ledger, less than the next ledger line would have needed. Its pointer line
+(`(the vault map is trimmed here …; read <vault>/ for the rest)`) is the exception: when the repository has
+a vault, `session_start.build_context` keeps that line's room out of the room it gives `roles.render`, so
+the session still learns a vault exists (review round 2). Below 400 units a part costs its fence and cut
+line (about 250 units) to show little more than the pointer already says.
+
+**The search.** The longest part is found by bisection over line counts, then, only when the line cut is
+under 400 units or does not fit, over characters; each step re-measures the block, so the cost is a few
+dozen renders at most. Over line counts the block grows with every line. Over characters it does not
+quite: a cut line whose first word is the plugin's own (`END` of `ENDING`) gets `> ` and is two units
+longer than the same line one character on (`ENDI`), so a refused probe can hide a part that fits. Such
+a part contains the refused one and fits only if it is at most a unit longer, so after the bisection the
+character search also tries the part two units past its answer (the next one was refused). A test builds
+a ledger where bisection alone is refused at 400 units, lands at 399 and drops the ledger, though 401 fit;
+another compares the search with trying every part, over 75 seeded random ledgers and budgets built of
+such words, blanks, emoji and line ends (review round 2). The PreCompact output (`compact_instructions`) never inlines the ledger and is
+unchanged.

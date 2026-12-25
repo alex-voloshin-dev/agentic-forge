@@ -157,7 +157,9 @@ case role sessions need; `inject: compact` keeps the full card for that case onl
 (per Claude Code's hook documentation, confirmed live on 2026-12-05). The whole
 `additionalContext` stays within 9,500 UTF-16 code units, since Claude Code replaces a hook output over
 10,000 with a pointer: the note and the role block's fixed lines are never cut, then the body, then the
-ledger copy, and the vault map takes what is left, trimmed with a pointer. With no role set the context
+ledger copy (whole, or its longest first part that fits, at least 400 units, cut at a line end, or at a
+character, and said so), and the vault map takes what is left, trimmed with a pointer. The room of that
+pointer line is kept out of the role block's, so a session with a vault still learns it has one. With no role set the context
 is byte-identical to what it was before roles, apart from a one-time notice when cards exist.
 
 ## Eval model
