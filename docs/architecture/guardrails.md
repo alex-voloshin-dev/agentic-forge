@@ -312,6 +312,9 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   the crash.
 - **budgets** (`PreToolUse` / `^(Agent|[A-Za-z0-9_-]*spawn_agent)$`, `budget.py`) — a per-session subagent
   counter; **warns** over the soft cap and **blocks** over the hard cap (`AGENTIC_FORGE_SUBAGENT_SOFT` / `_HARD`).
+  The warning names both caps and the spawns left before the block, so a coordinator can size a fan-out:
+  `warning: 41 subagents this session (soft cap 25, hard cap 50: 9 more before spawns are blocked)`, and at the
+  hard cap itself `…: the next spawn is blocked)`.
   It counts a call whose `tool_name` `guardrails.is_subagent_tool` accepts: exactly `Agent` (Claude Code 2.1.63
   renamed `Task` to `Agent`, [sub-agents docs](https://code.claude.com/docs/en/sub-agents); the hook keyed on
   `Task` alone and never fired after; `Task` itself is no longer counted, since the plugin supports only a Claude
@@ -330,7 +333,9 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   (core/src/tools/mod.rs:53-67); the namespace is configurable, `collaboration` by default for multi-agent v2
   (tools/src/indirect_namespace_prefixes.rs:65-81), and may contain `-` (core/src/config/mod.rs:3445-3500); a
   matcher of only `[A-Za-z0-9_|]` is an exact list, anything else a regex (hooks/src/engine/matcher.rs:12-22). The
-  counter is a file per session in the temp directory.
+  counter is a file per session id in the temp directory (`agentic-forge-budget-<session_id>`, `default` for a
+  payload without one). Nothing resets it, so the count carries over whatever keeps the session id, and starts
+  again only under a new one.
 - **role scope** (`PreToolUse` / every tool but Read, Grep and Glob, `role_scope.py`) — holds the
   read-only roles (`reviewer`, `security-engineer`, `grader`, `architect`, `reader`) to their tool scope in
   every permission mode, by allowlist, and runs a lens's git call in a hardened form; silent for

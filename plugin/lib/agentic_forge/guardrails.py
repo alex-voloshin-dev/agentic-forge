@@ -2335,7 +2335,8 @@ def is_subagent_tool(name: object) -> bool:
 def bump_and_check(counter_path: Path | str, *, soft: int, hard: int) -> Decision:
     """Increment the counter at ``counter_path`` and decide warn/block against soft/hard caps.
 
-    Over ``hard`` -> block; over ``soft`` -> a non-blocking warning; otherwise ALLOW. The counter
+    Over ``hard`` -> block; over ``soft`` -> a non-blocking warning that also names the hard cap
+    and how many spawns are left before it blocks (41 of 50: 9 more); otherwise ALLOW. The counter
     is a tiny integer file (one per session), so the budget is enforced across hook invocations.
     A counter path that is a symlink is neither read nor written (ADR 0102), so this call counts as
     the first.
@@ -2362,5 +2363,10 @@ def bump_and_check(counter_path: Path | str, *, soft: int, hard: int) -> Decisio
             "allow more",
         )
     if count > soft:
-        return Decision(False, f"warning: {count} subagents this session (soft cap {soft})")
+        left = hard - count  # spawns still allowed after this one; the one past ``hard`` blocks
+        room = f"{left} more before spawns are blocked" if left else "the next spawn is blocked"
+        return Decision(
+            False,
+            f"warning: {count} subagents this session (soft cap {soft}, hard cap {hard}: {room})",
+        )
     return ALLOW

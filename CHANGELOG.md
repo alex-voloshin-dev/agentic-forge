@@ -50,6 +50,24 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   auto-update respawns the server from its environment. It gives the restart procedure (stop the daemon, end the
   supervisor, `env -u AGENTIC_FORGE_ROLE codex app-server daemon start`, a fresh thread per affected window) and names
   the card's `applies_to` as the durable guard. docs/configuration.md gains "Where a card is injected".
+- **After a compaction, the ledger's first rows come before the knowledge list** (ADR 0118, amendment of
+  2026-12-25; field wish from three f4ai role windows). A card with `ledger_inline` gets the ledger's head inlined
+  after a compaction, fitted to the 9,500-unit session context. When the routing note, the card and the whole head
+  did not fit, the head was dropped whole and the vault map took the room, so the windows came back with a knowledge
+  list and no ledger. Now the longest first part of the head that fits is inlined, cut at a line end (or at a
+  character when no line end leaves at least 400 UTF-16 units, as with a long first line), fenced as before and
+  followed by `ledger head cut at X of Y chars to fit the session context — read <path> for the rest`. Only when not
+  even 400 units fit is it left out with the old `ledger head not inlined: …` line. The priority is unchanged:
+  routing note and the role block's fixed lines, then the card body, then the ledger head, then the vault map, which
+  takes what is left, trimmed with a pointer. The room of that pointer line is now kept out of the role block's, so
+  a session with a vault still learns it has one. A cut that ends on a word the plugin neutralises (`END` of
+  `ENDING`, two units longer with its `> `) no longer hides a longer part that fits.
+- **The subagent budget warning names the hard cap and the spawns left** (field wish from a review seat, sizing a
+  fan-out). Past the soft cap it read `warning: 41 subagents this session (soft cap 25)`; it now reads
+  `warning: 41 subagents this session (soft cap 25, hard cap 50: 9 more before spawns are blocked)`, and at the hard
+  cap itself `(…: the next spawn is blocked)`. The count is per session id (a file
+  `agentic-forge-budget-<session_id>` in the temp directory), never reset by the plugin, so it carries over whatever
+  keeps the session id. The block message is unchanged.
 
 ## [2026.12.5] - 2026-12-11
 

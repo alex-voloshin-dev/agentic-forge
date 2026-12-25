@@ -48,7 +48,7 @@ import secrets
 import stat
 import time
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -63,6 +63,7 @@ __all__ = [
     "MAX_CARD_BYTES",
     "MAX_BODY_CHARS",
     "MAX_LEDGER_INLINE",
+    "MIN_LEDGER_HEAD",
     "MAX_KEEP_CHARS",
     "MAX_NOTICE_UNITS",
     "REANCHOR",
@@ -89,6 +90,10 @@ MAX_CARD_BYTES = 64 * 1024  # a card is 2-5 KB in the field; past this it is not
 # emoji counts two. The "truncated at N of M chars" counts are in the same units (review round 4).
 MAX_BODY_CHARS = 6000  # what is injected at every start and compaction (field review, item 6)
 MAX_LEDGER_INLINE = 12000  # the most `ledger_inline` may ask for
+# The least of a ledger head inlined when the whole head does not fit the session context: a heading
+# and a few entries. A shorter cut costs its fence and cut line (about 250 units) to show less than
+# the pointer already says, so below this the head is left out with a "not inlined" line.
+MIN_LEDGER_HEAD = 400
 MAX_KEEP_CHARS = 4000  # a user's own `compact_keep`, added to the pre-compact instruction
 MAX_NOTICE_UNITS = 500  # one notice, in UTF-16 code units
 _MAX_ALSO_READ = 10
@@ -1206,6 +1211,41 @@ def first_line(role: Role) -> str:
     return f"Role: {role.name} — card {role.card}, last modified {role.modified}"
 
 
+def _ledger_part(head: str, fits: Callable[[str], bool]) -> str | None:
+    """The longest first part of ``head`` that ``fits``, of at least :data:`MIN_LEDGER_HEAD` units:
+    cut at a line end, or, only when no line end gives that much (a first line, or a paragraph
+    written as one line, too long), at a character. None when not even that much fits.
+
+    Both are found by bisection. Over line ends the block's length grows with every line, so
+    ``fits`` holds for every part shorter than one it holds for. Over characters it does not quite:
+    a cut line whose first word is the plugin's own (``END`` of ``ENDING``, ``Role`` of ``Roles``)
+    is neutralised with ``> `` and two units longer than the same line one character on. So a
+    refused probe can hide a part that fits; such a part contains the refused one and is at most a
+    unit longer, so after the bisection the part at ``low + 2`` is tried too (``low + 1`` was
+    refused)."""
+    lines = head.split("\n")
+
+    def longest(count: int, part: Callable[[int], str], past: int) -> str:
+        low, high = 0, count  # the largest n in [0, count] whose part fits, else 0
+        while low < high:
+            mid = (low + high + 1) // 2
+            if fits(part(mid)):
+                low = mid
+            else:
+                high = mid - 1
+        best = low
+        for n in range(low + 2, min(low + past, count) + 1):  # low + 1 was refused
+            if fits(part(n)):
+                best = n
+        return part(best)
+
+    cut = longest(len(lines) - 1, lambda n: "\n".join(lines[:n]).rstrip(), 0)
+    if units(cut) >= MIN_LEDGER_HEAD and fits(cut):
+        return cut
+    cut = longest(units(head) - 1, lambda n: clip_units(head, n, "").rstrip(), 2)
+    return cut if units(cut) >= MIN_LEDGER_HEAD and fits(cut) else None
+
+
 def render(
     loaded: Loaded,
     *,
@@ -1216,8 +1256,10 @@ def render(
     """The role block the session-start hook injects after the routing note, or "" with no role.
 
     A card that could not be read still gets its first line, with the reason. With ``budget``
-    (UTF-16 units) the block is fitted, giving up in this order: the ledger copy (replaced by a
-    pointer note), then the card body (cut, with a line saying by how much), then, as a last resort,
+    (UTF-16 units) the block is fitted, giving up in this order: the end of the ledger copy (its
+    longest first part that fits, of at least :data:`MIN_LEDGER_HEAD` units, with a line saying
+    where it was cut), then the rest of it (replaced by a pointer note), then the card body (cut,
+    with a line saying by how much), then, as a last resort,
     every pointer line, collapsed into one "see <card path>". The first line, where the card comes
     from and the re-anchor line are never given up; the caller clips what still does not fit."""
     if loaded.name is None:
@@ -1262,6 +1304,12 @@ def render(
             if head is not None:
                 note = "a copy as of now; re-read the file before you write to it"
                 lines.append(_fenced("ledger copy", head, fence, note))
+                whole = units(role.ledger_head or "")
+                if units(head) < whole:
+                    lines.append(
+                        f"ledger head cut at {units(head)} of {whole} chars to fit the session "
+                        f"context — read {role.ledger.shown} for the rest"
+                    )
             elif role.ledger_head:
                 lines.append(
                     f"ledger head not inlined: the session context is at its budget; read "
@@ -1284,6 +1332,11 @@ def render(
     text = assemble(body, role.ledger_head)
     if budget is None or units(text) <= budget:
         return text
+    if role.ledger_head:
+        limit = budget
+        part = _ledger_part(role.ledger_head, lambda head: units(assemble(body, head)) <= limit)
+        if part is not None:
+            return assemble(body, part)
     text = assemble(body, None)
     while units(text) > budget and body:
         body = body[: max(0, len(body) - (units(text) - budget))].rstrip()
