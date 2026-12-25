@@ -401,7 +401,8 @@ Codex approved. The last touches:
   workspace. A role with no fixture card, or `--empty-workdir`, stops before any session starts. **This
   measures less than the Evals section asks.** The scorer counts a `Skill` call anywhere in the
   transcript and does not separate the main thread from a subagent; that split, read from the stream's
-  `parent_tool_use_id`, is a follow-up. The run has not been made.
+  `parent_tool_use_id`, is a follow-up (made on 2026-12-25, see that amendment). The run has not been
+  made.
 - **What was verified** (2026-12-05, by the orchestrator, live with the `claude` CLI). PreCompact: a
   throwaway plugin whose PreCompact hook printed a canary token, then `claude -p --resume <sid> "/compact"`;
   the token appeared in the compaction summary entry, so a PreCompact hook's stdout does reach the summary.
@@ -715,3 +716,31 @@ a ledger where bisection alone is refused at 400 units, lands at 399 and drops t
 another compares the search with trying every part, over 75 seeded random ledgers and budgets built of
 such words, blanks, emoji and line ends (review round 2). The PreCompact output (`compact_instructions`) never inlines the ledger and is
 unchanged.
+
+## Amendment (2026-12-25): the Tier-1b scorer tells the main thread from a subagent
+
+**The gap.** The Evals section asks a role run to record how often the main thread still invokes a skill.
+The scorer (`activation.skill_call`) counted a `Skill` call anywhere in the stream-json transcript, so a
+coordinator session that delegated correctly, its subagent running the skill, scored the same hit as one
+that ran the skill itself. The number could not measure the narrowing, and the role run was not made.
+
+**What the stream says.** A live `claude -p --output-format stream-json --verbose` run on Claude Code
+2.1.358, whose subagent ran `echo hi`, showed every message from inside the subagent (its prompt, its
+`tool_use`, the `tool_result`) with `"parent_tool_use_id": "toolu_01MDCc…"`, the id of the main thread's
+`Agent` call, and every main-thread message with `"parent_tool_use_id": null`.
+
+**Decision.** `activation.in_subagent` reads a message as a subagent's when its `parent_tool_use_id` is a
+non-empty string. Any other value (absent, `null`, empty, a number, a list, an object) names no `Agent`
+call and is read as the main thread's: the field has no other shape, and reading an unknown as "a subagent
+ran it" would credit the main thread with a restraint nobody saw. `skill_call(..., main_thread=True)` skips
+subagent messages. `activation_rate` and `run_activation` take the run's `role`, and
+`dev/run_activation_evals.py` passes `AGENTIC_FORGE_ROLE`. With a role the scored outcome is the main
+thread's: a skill run only inside a subagent is listed as `in_subagent` and scored on what the main
+thread did, a miss not asked why (the why-question says the session did the work directly, and it did
+not), or collided when the main thread made a bare call on a built-in's name. With no role a call anywhere is a hit
+as before, so the existing floors keep their meaning, and a hit made only in a subagent is listed too. The
+per-skill and pooled lines name a role run's rate `main-thread activation` and, when a subagent's call
+makes the counts differ, show both (`main thread N, anywhere M`). For the fixture coordinator card
+(`main_thread_skills: false`) a low main-thread rate is the narrowing working, and `anywhere` shows whether
+the delegated subagent still reached the skill. The status line keeps "Tier-1b with a role not yet run":
+this amendment changes the scorer, and the run has still not been made.

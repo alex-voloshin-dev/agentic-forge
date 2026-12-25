@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -122,7 +123,8 @@ def main(argv: list[str]) -> int:
         "--env", action="append", default=[], metavar="KEY=VALUE",
         help="Environment for the sessions under test, e.g. AGENTIC_FORGE_PRE_ROUTER=1 — the "
         "condition you measured, made explicit. AGENTIC_FORGE_ROLE=<name> also seeds the fixture "
-        "role card plugin/eval/fixtures/roles/<name>.md into each workspace (ADR 0118).",
+        "role card plugin/eval/fixtures/roles/<name>.md into each workspace and scores the main "
+        "thread only: a Skill call made only inside a subagent is not a hit (ADR 0118).",
     )
     parser.add_argument(
         "--min-activation", type=float, default=None,
@@ -183,7 +185,7 @@ def main(argv: list[str]) -> int:
                 plugin_dir, run_fn, skills=args.skills,
                 workdir=Path(tmp), ask_why=ask,
                 workspace_factory=None if args.empty_workdir else fresh_workspace,
-                builtins=builtins,
+                builtins=builtins, role=role,
             )
     except Exception as exc:  # a crash (mis-wired plugin) — record, then fail
         print(f"Tier-1b ERROR — {exc}", flush=True)
@@ -202,12 +204,33 @@ def main(argv: list[str]) -> int:
                 "a name Claude Code's built-in owns too",
                 flush=True,
             )
+        collided = Counter(report.in_subagent_collided)
+        for prompt in report.in_subagent:  # the main thread delegated; ADR 0118
+            scored = _delegated_outcome(prompt, collided, bool(role))
+            print(
+                f"  in-subagent [{report.skill}] {prompt[:60]}: called `{report.skill}` only "
+                f"inside a subagent ({scored})",
+                flush=True,
+            )
     print(f"\n{verdict.summary_line()}", flush=True)
     if not verdict.passed:
         _eval_cli.record_failure("tier1b-activation", "; ".join(verdict.reasons), kind="anomaly")
     if args.ask_why:
         _print_why(reports)
     return 0 if verdict.passed else 1
+
+
+def _delegated_outcome(prompt: str, collided: Counter[str], role_run: bool) -> str:
+    """How a prompt whose skill ran only inside a subagent was scored. Without a role it is a hit.
+    In a role run the main thread decides: collided when it made a bare call on a built-in's name,
+    a miss otherwise. ``collided`` holds the report's ``in_subagent_collided`` and is consumed one
+    entry per call, so identical prompts get each label as often as it happened."""
+    if not role_run:
+        return "a hit"
+    if collided[prompt] > 0:
+        collided[prompt] -= 1
+        return "collided: the main thread called a built-in's name bare"
+    return "a miss: this role run scores the main thread"
 
 
 def _role_problem(

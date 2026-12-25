@@ -406,3 +406,277 @@ def test_run_activation_passes_builtins_through(tmp_path: Path) -> None:
         PLUGIN, bare_call, skills=["security-review"], workdir=tmp_path, builtins=BUILTINS
     )
     assert report.activated == 0 and len(report.collided) == report.prompts
+
+
+# --- a role run scores the main thread (ADR 0118, amendment 2026-12-25) ---------------------------
+# Claude Code marks a subagent's messages with `parent_tool_use_id` = the id of the `Agent` call
+# that started it, and a main-thread message with null. The two lines below are trimmed from a live
+# `claude -p --output-format stream-json --verbose` run (2.1.358) whose subagent ran `echo hi`.
+
+_LIVE_MAIN = (
+    '{"type": "assistant", "message": {"content": [{"type": "tool_use", '
+    '"id": "toolu_01MDCcEXV9ZM6dpv16Gh5WXn", "name": "Agent", "input": {"description": '
+    '"Run echo hi", "subagent_type": "general-purpose", "prompt": "Run the Bash command"}}]}, '
+    '"parent_tool_use_id": null}'
+)
+_LIVE_SUB = (
+    '{"type": "assistant", "message": {"content": [{"type": "tool_use", '
+    '"id": "toolu_01CMbAvjz5J85dDnB2fTo6bz", "name": "Bash", "input": {"command": "echo hi"}}]}, '
+    '"parent_tool_use_id": "toolu_01MDCcEXV9ZM6dpv16Gh5WXn", "agent_id": "a2cc630e542abef15"}'
+)
+_AGENT_ID = "toolu_01MDCcEXV9ZM6dpv16Gh5WXn"
+
+
+def _line(block: dict, parent: object = None, *, key: bool = True) -> str:
+    obj: dict = {"type": "assistant", "message": {"content": [block]}}
+    if key:
+        obj["parent_tool_use_id"] = parent
+    return json.dumps(obj)
+
+
+def _main(*blocks: dict) -> str:
+    return "\n".join(_line(b) for b in blocks)
+
+
+def _sub(*blocks: dict) -> str:
+    return "\n".join(_line(b, _AGENT_ID) for b in blocks)
+
+
+def _agent() -> dict:
+    return {"type": "tool_use", "id": _AGENT_ID, "name": "Agent", "input": {"prompt": "do it"}}
+
+
+def test_the_live_stream_shape_is_read_as_main_thread_and_subagent() -> None:
+    main, sub = json.loads(_LIVE_MAIN), json.loads(_LIVE_SUB)
+    assert not activation.in_subagent(main) and activation.in_subagent(sub)
+    swapped = _LIVE_SUB.replace('"Bash", "input": {"command": "echo hi"}', '"Skill", "input": '
+                                '{"skill": "agentic-forge:plan"}')
+    stream = _LIVE_MAIN + "\n" + swapped
+    assert activation.skill_call(stream, "plan") == activation.HIT
+    assert activation.skill_call(stream, "plan", main_thread=True) == activation.MISS
+
+
+@pytest.mark.parametrize(
+    ("parent", "key", "subagent"),
+    [
+        ("toolu_01abc", True, True),  # the live shape: the Agent call's id
+        (None, True, False),  # the live main-thread shape: null
+        (None, False, False),  # absent (an older or a hand-built transcript)
+        ("", True, False),  # empty: names no Agent call
+        ("   ", True, False),  # blank: names none either
+        (42, True, False),  # malformed: not a string, so no parent is named
+        (["toolu_01abc"], True, False),
+        ({"id": "toolu_01abc"}, True, False),
+        (True, True, False),
+    ],
+)
+def test_in_subagent_needs_a_non_empty_string_parent(parent: object, key: bool,
+                                                     subagent: bool) -> None:
+    """Only a non-empty string names the `Agent` call a message came from. Any other value is read
+    as the main thread's: the field has no other shape, and reading an unknown as "a subagent did
+    it" would credit the main thread with a restraint nobody saw."""
+    obj = json.loads(_line(_skill_call("plan"), parent, key=key))
+    assert activation.in_subagent(obj) is subagent
+    outcome = activation.skill_call(json.dumps(obj), "plan", main_thread=True)
+    assert outcome == (activation.MISS if subagent else activation.HIT)
+
+
+def test_skill_call_on_the_main_thread_skips_subagent_calls_only() -> None:
+    only_sub = _main(_agent()) + "\n" + _sub(_skill_call("agentic-forge:plan"))
+    assert activation.skill_call(only_sub, "plan") == activation.HIT  # the pre-role reading
+    assert activation.skill_call(only_sub, "plan", main_thread=True) == activation.MISS
+    on_main = _main(_skill_call("agentic-forge:plan"))
+    assert activation.skill_call(on_main, "plan", main_thread=True) == activation.HIT
+    # a bare built-in name on the main thread is still a collision, a subagent's hit aside
+    mixed = _main(_skill_call("code-review")) + "\n" + _sub(_skill_call("code-review"))
+    assert activation.skill_call(mixed, "code-review", builtins=BUILTINS, main_thread=True) == (
+        activation.COLLIDED
+    )
+
+
+def _asker(asked: list[str]):
+    def ask(sid: str, question: str) -> str:
+        asked.append(sid)
+        return "by hand"
+
+    return ask
+
+
+def _by_prompt(trig, streams: dict[str, str], default: str):
+    def run(system: str, prompt: str, workdir: Path) -> str:
+        return _init("s-" + str(len(prompt))) + "\n" + streams.get(prompt, default)
+
+    return run
+
+
+def test_a_skill_run_only_in_a_subagent_misses_a_role_run_and_hits_a_plain_one(
+    tmp_path: Path,
+) -> None:
+    trig = next(t for t in load_triggers(PLUGIN) if t.name == "plan")
+    n = len(trig.should_trigger)
+    delegated = _main(_agent()) + "\n" + _sub(_skill_call("agentic-forge:plan"))
+    run = _by_prompt(trig, {}, delegated)
+    asked: list[str] = []
+    ask = _asker(asked)
+
+    plain = activation.activation_rate(trig, run, tmp_path, target="plan", ask_why=ask)
+    assert (plain.activated, plain.rate, plain.misses) == (n, 1.0, [])
+    assert plain.in_subagent == list(trig.should_trigger)
+    assert (plain.main_thread, plain.anywhere) == (0, n)
+
+    role = activation.activation_rate(
+        trig, run, tmp_path, target="plan", ask_why=ask, role="coordinator"
+    )
+    assert (role.activated, role.rate, role.role) == (0, 0.0, "coordinator")
+    assert role.misses == list(trig.should_trigger) == role.in_subagent
+    assert (role.main_thread, role.anywhere) == (0, n)
+    assert not asked and not role.why  # it did not "do the work directly": not asked why
+    assert role.summary_line() == (
+        f"[plan] main-thread activation=0.000 (0/{n}; main thread 0, anywhere {n})"
+    )
+    assert plain.summary_line() == f"[plan] activation=1.000 ({n}/{n}; main thread 0, anywhere {n})"
+
+
+def test_a_main_thread_hit_scores_the_same_with_and_without_a_role(tmp_path: Path) -> None:
+    trig = next(t for t in load_triggers(PLUGIN) if t.name == "plan")
+    n = len(trig.should_trigger)
+    run = _by_prompt(trig, {}, _main(_skill_call("agentic-forge:plan")))
+    for role in (None, "coordinator"):
+        report = activation.activation_rate(trig, run, tmp_path, target="plan", role=role)
+        assert (report.activated, report.rate, report.in_subagent) == (n, 1.0, [])
+        assert report.main_thread == report.anywhere == n
+        assert "anywhere" not in report.summary_line()  # the counts agree: one number shown
+    plain = activation.activation_rate(trig, run, tmp_path, target="plan")
+    assert plain.summary_line() == f"[plan] activation=1.000 ({n}/{n})"  # unchanged with no role
+
+
+def test_a_mixed_run_counts_each_thread(tmp_path: Path) -> None:
+    trig = next(t for t in load_triggers(PLUGIN) if t.name == "plan")
+    p = trig.should_trigger
+    n = len(p)
+    streams = {
+        p[0]: _main(_skill_call("agentic-forge:plan")),  # main thread
+        p[1]: _main(_agent()) + "\n" + _sub(_skill_call("agentic-forge:plan")),  # subagent only
+        # both: the main thread called it too, so it is a main-thread hit
+        p[2]: _main(_skill_call("plan"), _agent()) + "\n" + _sub(_skill_call("plan")),
+    }
+    run = _by_prompt(trig, streams, _main(_bash("ls")))  # the rest: by hand
+    asked: list[str] = []
+    ask = _asker(asked)
+
+    role = activation.activation_rate(
+        trig, run, tmp_path, target="plan", role="coordinator", ask_why=ask
+    )
+    assert (role.activated, role.main_thread, role.anywhere) == (2, 2, 3)
+    assert role.in_subagent == [p[1]] and p[1] in role.misses and len(role.misses) == n - 2
+    assert len(role.why) == len(asked) == n - 3  # asked for the by-hand misses only
+    plain = activation.activation_rate(trig, run, tmp_path, target="plan")
+    assert (plain.activated, plain.main_thread, plain.anywhere) == (3, 2, 3)
+    assert plain.in_subagent == [p[1]] and p[1] not in plain.misses
+
+    verdict = activation.pooled([role])
+    assert verdict.role == "coordinator" and (verdict.main_thread, verdict.anywhere) == (2, 3)
+    assert verdict.summary_line().startswith(
+        f"pooled ----  role=coordinator main-thread activation={2 / n:.3f} (2/{n} over 1 skill(s)"
+    )
+    assert ", main thread 2, anywhere 3)" in verdict.summary_line()
+    plain_verdict = activation.pooled([plain], min_activation=0.0)
+    assert plain_verdict.role is None and plain_verdict.in_subagent == 1
+    assert plain_verdict.summary_line().endswith(", main thread 2, anywhere 3)")
+
+
+def test_pooled_refuses_reports_of_different_roles() -> None:
+    a = activation.ActivationReport("a", 1, 1, 1.0, role="coordinator")
+    b = activation.ActivationReport("b", 1, 1, 1.0)
+    with pytest.raises(ValueError, match="different roles"):
+        activation.pooled([a, b])
+    assert "anywhere" not in activation.pooled([a]).summary_line()  # agree: one number
+
+
+def test_run_activation_passes_the_role_through(tmp_path: Path) -> None:
+    def delegated(system: str, prompt: str, workdir: Path) -> str:
+        return _main(_agent()) + "\n" + _sub(_skill_call("agentic-forge:plan"))
+
+    (report,) = activation.run_activation(
+        PLUGIN, delegated, skills=["plan"], workdir=tmp_path, role="coordinator"
+    )
+    assert report.role == "coordinator" and report.activated == 0
+    assert report.anywhere == report.prompts
+    (plain,) = activation.run_activation(PLUGIN, delegated, skills=["plan"], workdir=tmp_path)
+    assert plain.role is None and plain.activated == plain.prompts
+
+
+def test_a_role_run_scores_a_bare_builtin_call_on_the_main_thread_as_collided(
+    tmp_path: Path,
+) -> None:
+    """Review round 1: the main thread called `Skill(code-review)` bare (the built-in's name) and
+    its subagent called ours namespaced. A role run scores the main thread, so the prompt is
+    collided, not a miss, and it is not asked why; it is still listed as delegated. With no role it
+    is a hit."""
+    trig = next(t for t in load_triggers(PLUGIN) if t.name == "code-review")
+    first = trig.should_trigger[0]
+    both = (
+        _main(_skill_call("code-review"), _agent()) + "\n"
+        + _sub(_skill_call("agentic-forge:code-review"))
+    )
+    run = _by_prompt(trig, {first: both}, _main(_bash("git diff")))
+    asked: list[str] = []
+    role = activation.activation_rate(
+        trig, run, tmp_path, target="code-review", builtins=BUILTINS, role="coordinator",
+        ask_why=_asker(asked),
+    )
+    n = len(trig.should_trigger)
+    assert role.collided == [first] and role.in_subagent == [first]
+    assert role.in_subagent_collided == [first]
+    assert first not in role.misses and len(role.misses) == n - 1 == len(asked)
+    assert (role.activated, role.main_thread, role.anywhere) == (0, 0, 1)
+    plain = activation.activation_rate(
+        trig, run, tmp_path, target="code-review", builtins=BUILTINS
+    )
+    assert plain.activated == 1 and plain.collided == [] and plain.in_subagent == [first]
+    assert plain.in_subagent_collided == []
+
+
+def test_identical_prompts_are_asked_why_on_their_own_outcome(tmp_path: Path) -> None:
+    """Review round 1: the why-skip follows each session's outcome, not the prompt's text. Two
+    identical prompts: the first session delegates (not asked), the second does the work by hand
+    (asked), though the text matches a delegated prompt."""
+    from agentic_forge.tier1_runner import SkillTrigger
+
+    prompt = "Build the next step from the plan"
+    trig = SkillTrigger("plan", {}, [prompt, prompt], [])
+    sessions = iter([
+        _init("s-delegated") + "\n" + _main(_agent()) + "\n" + _sub(_skill_call("plan")),
+        _init("s-by-hand") + "\n" + _main(_bash("ls")),
+    ])
+
+    def run(system: str, p: str, workdir: Path) -> str:
+        return next(sessions)
+
+    asked: list[str] = []
+    report = activation.activation_rate(
+        trig, run, tmp_path, target="plan", role="coordinator", ask_why=_asker(asked)
+    )
+    assert report.misses == [prompt, prompt] and report.in_subagent == [prompt]
+    assert asked == ["s-by-hand"] and len(report.why) == 1
+
+
+def test_a_subagent_bare_builtin_call_is_not_asked_why(tmp_path: Path) -> None:
+    """Review round 2: a role run where only a subagent made a bare built-in call is a main-thread
+    miss, but the session did not do the work by hand, so it is not asked why."""
+    from agentic_forge.tier1_runner import SkillTrigger
+
+    prompt = "Review this change"
+    trig = SkillTrigger("code-review", {}, [prompt], [])
+
+    def run(system: str, p: str, workdir: Path) -> str:
+        sub = _sub(_skill_call("code-review"))
+        return _init("s-sub-builtin") + "\n" + _main(_agent()) + "\n" + sub
+
+    asked: list[str] = []
+    report = activation.activation_rate(
+        trig, run, tmp_path, target="code-review", role="coordinator", builtins=BUILTINS,
+        ask_why=_asker(asked),
+    )
+    assert report.misses == [prompt] and report.in_subagent == []
+    assert asked == [] and report.why == []

@@ -23,6 +23,21 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   caller). Each role body now names it, so a model reading the rule literally does not withhold its report.
   Wording only; the hook is unchanged.
 
+### Changed
+
+- **Tier-1b scores a role run on the main thread** (maintainer eval tooling, not shipped behaviour; ADR 0118,
+  amendment of 2026-12-25). With `--env AGENTIC_FORGE_ROLE=<name>` the routing note narrows which skills the main
+  thread runs, while a subagent may still run them, and the scorer counted a `Skill` call anywhere in the
+  transcript, so the narrowing was unmeasured. Claude Code marks each stream-json message from inside a subagent
+  with `parent_tool_use_id` (the id of the `Agent` call; `null` on the main thread, seen live on 2.1.358).
+  `activation.skill_call(..., main_thread=True)` now skips those messages, reading only a non-empty string as a
+  parent, and `dev/run_activation_evals.py` passes the role to `run_activation`. In a role run a skill called
+  only inside a subagent is scored on what the main thread did: a miss, printed as `in-subagent` and not asked
+  why, or collided when the main thread made a bare call on a built-in's name; the per-skill and pooled lines
+  say `main-thread activation` and show `main thread N, anywhere M` when the two differ. With no role the scoring
+  is unchanged (a call anywhere is a hit), so the 0.80 floor keeps its meaning. The role run itself has not been
+  made yet.
+
 ## [2026.12.6] - 2026-12-25
 
 ### Added
