@@ -96,7 +96,9 @@ designing (`architecture`), task breakdown (`plan`), or reviewing already-writte
    ADR 0057):** when `external_reviewer.enabled` (settings), write the same diff to a file outside
    the repo and run
    `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <that file> --repo <repo> --kind code`
-   (`--repo` is what makes the repo's own opt-out hold). Read its exit codes and fold in its
+   (`--repo` is what makes the repo's own opt-out hold); from round 2, add
+   `--prior <the previous round's review file>` (step 5's round file: `feature_arg` followed by
+   `/review-<artifact>-<n-1>.md`, [review-loop.md](../../patterns/review-loop.md#the-external-lens-sees-the-previous-round)). Read its exit codes and fold in its
    advisory findings as [the pattern](../../patterns/multi-aspect-review.md) says. **Exit 3 is a
    failed lens, not a skip:** record it in the round's review file as
    `external lens: failed (<reason>)` and in the change summary, never as an approval. Aggregate all

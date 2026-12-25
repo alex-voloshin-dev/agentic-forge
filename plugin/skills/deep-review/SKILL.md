@@ -35,7 +35,8 @@ app, or writing code.
    (`role_scope`, ADR 0106): on another repository's PR, tell it not to run git for this review
    (without `-C` git answers from this session's repository), and run any git it needs yourself.
    The pattern's external reviewer lens, if you add it, is
-   `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <file> --repo <the repo it belongs to> --kind code`;
+   `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <file> --repo <the repo it belongs to> --kind code`
+   (when this review is round 2 or later of a review loop, add `--prior <the previous round's review file>`);
    its exit 3 is a lens that failed (not a skip): name it among the lenses lost in the report.
    Run them concurrently with the `Agent` tool — or, when the user has opted into multi-agent
    orchestration, with a Workflow built from

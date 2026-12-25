@@ -73,7 +73,8 @@ opinion. For a quick single-file diff lint, a single `reviewer` pass is enough �
   `plan` (`--kind plan`) since ADR 0060, `research` (`--kind research`) and `ux-design` (`--kind ux`)
   since ADR 0061, and `marketing` (`--kind marketing`) since ADR 0062. Run it via
   `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py"` (`--target <file>`, `--repo <the repo it belongs to>`, so its own opt-out holds, `--kind code|marketing|plan|product|research|technical|ux`, `--out
-  review.md`); pick the kind that matches the deliverable — an unknown one falls back to the **code**
+  review.md`, and from round 2, `--prior <the previous round's review file>`, see
+  [review-loop.md](review-loop.md#the-external-lens-sees-the-previous-round)); pick the kind that matches the deliverable — an unknown one falls back to the **code**
   criteria, which is wrong for a brief, spec, or design. It degrades
   gracefully when absent; any skip or failure (the CLI prints the reason, ADR 0100)
   means no external verdict was reached, never an approval. **Exit 1 is not a crash:** it is a

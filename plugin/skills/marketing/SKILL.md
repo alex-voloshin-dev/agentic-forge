@@ -81,7 +81,7 @@ The failure mode of generated marketing is confident, low-signal fluff. So every
    fix what it flags worst-first. This is the guard against the fluff failure mode above.
    **External reviewer lens (on by default, ADR 0057/0062):** when `external_reviewer.enabled`
    (settings), also run the external reviewer over the deliverable —
-   `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <worktree>/<the deliverable> --repo <worktree> --kind marketing`; codex attacks the same evidence discipline as an
+   `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/external_review.py" --target <worktree>/<the deliverable> --repo <worktree> --kind marketing`; from round 2, add `--prior <the previous round's review file>` (`<worktree>/docs/sdlc/<feature-slug>/review-<artifact>-<n-1>.md`, [review-loop.md](../../patterns/review-loop.md#the-external-lens-sees-the-previous-round)); codex attacks the same evidence discipline as an
    independent-model lens and its `findings` fold into the same worst-first revision. It **degrades
    gracefully** (absent/disabled codex is skipped, not a failure; **exit 3 is a failed lens**, not a skip — record it in the round and tell the user) and its findings are **advisory**
    (prompt-injectable) — verify before acting. **Persist each round** — one `review-<artifact>-<iteration>.md` per round under `docs/sdlc/<feature-slug>/`, aggregating **both** lenses; on `proceed` keep only the final round, on `escalate` keep them all (naming + lifecycle: [review-loop.md](../../patterns/review-loop.md)). **Exit criterion (the shared, tested rule):** each

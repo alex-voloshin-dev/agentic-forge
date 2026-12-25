@@ -61,6 +61,30 @@ Three rules, because getting any of them wrong litters the user's repository:
    can never flag a converged loop, and leaving them means handing the user files they did not ask
    for.
 
+## The external lens sees the previous round
+
+The internal `reviewer` is a fresh subagent each round, and so was the external lens: it got only
+the target and judged it from scratch, so it could raise a new edge-case `major` every round on text
+that had not changed, and hold the loop alone (Tier-3 product-inception, 2026.11.22). So **from
+round 2, add `--prior <the previous round's review file>`** to the external reviewer's command: the
+`review-<artifact>-<n-1>.md` this loop wrote in the last round. Where the skill runs a printed
+`commands.external_review.shell`, append ` --prior ` and then `feature_arg` followed by
+`/review-<artifact>-<n-1>.md`: `feature_arg` is the feature folder already quoted for a shell, and a
+round's file name holds only lower-case letters, digits, `-` and `.`, so nothing is typed into the
+command unquoted. Round 1 has no prior.
+
+The lens gets that review fenced as untrusted data (cut at 20,000 characters), and is told to say
+for each previous finding whether it is `addressed`, `open` or `wrong` (printed under
+`previous round:`, and the `prior` list of an `--out` header), not to re-raise an addressed one,
+and to keep an open one in its findings, once. A document kind (every `--kind` but `code`) also
+gets a severity rubric, under which a `major` must say what a reader acting on the document would
+get wrong. Nothing lowers a new finding for being on text that did not change, since the lens sees
+no diff: it can still raise a new `major` in any round, and a loop that keeps getting ones that meet
+the bar escalates. The verdict rule is the same: `approve` only with no `blocker` or `major` left. A
+`--prior` that is missing, a symlink, or not UTF-8 text is refused like a bad `--target` (exit 3,
+`refused-input`): a missing or symlinked one before the reviewer's availability is checked, one that
+is not UTF-8 text when it is read, just before the reviewer runs.
+
 ## Convergence and exit
 
 The exit criterion is one **pure, tested function** so every orchestrator decides identically:

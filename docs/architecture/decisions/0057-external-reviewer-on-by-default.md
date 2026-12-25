@@ -9,6 +9,7 @@ seam) and its trust-boundary posture; builds on [0041](0041-plugin-settings.md) 
 [adversarial-review](../../../plugin/patterns/adversarial-review.md) patterns.
 
 > **Amended 2026-11-11 by [ADR 0109](0109-four-field-bugs.md):** the prompt goes to codex on stdin, not as one argv element.
+> **Amended 2026-12-25 by [ADR 0042's amendment](0042-external-reviewer.md#amendment-2026-12-25-a-severity-rubric-for-documents-and-the-previous-round):** `build_prompt(target, kind, prior)` adds a severity rubric for the document kinds and, from round 2, the previous round's review; the `{verdict, findings[]}` contract below is unchanged.
 
 ## Context
 
