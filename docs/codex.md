@@ -50,9 +50,20 @@ Nothing of the plugin is measured on Codex: no eval transport loads it there, so
 - **Compaction instructions do not apply** (per source). Codex ignores plain stdout from a PreCompact hook, and its
   output schema has no field for instructions (Codex hooks docs; `pre-compact.command.output.schema.json`), so a role
   session's compaction instructions are lost. The SessionStart re-injection should still work (predicted): Codex
-  runs SessionStart with `source: compact` before the next model request (Codex hooks docs). Whether
-  `AGENTIC_FORGE_ROLE` reaches the hook, and whether the role block fits Codex's ~2,500-token cap on hook context,
-  were not checked.
+  runs SessionStart with `source: compact` before the next model request (Codex hooks docs). Whether the role
+  block fits Codex's ~2,500-token cap on hook context was not checked.
+- **A shared app-server gives every thread one role** (field reports). `AGENTIC_FORGE_ROLE` does reach the hook:
+  field reports saw it on codex-cli 0.177.3 with app-server 0.179.0 and 0.180.0. But threads on one shared
+  app-server all get the variable of the process that started that server, so every window got one seat's card.
+  `codex app-server daemon stop` returns "stopped" yet leaves the `codex app-server daemon pid-update-loop`
+  supervisor alive, and an app-server auto-update later respawns the server from that supervisor's environment,
+  so the wrong role comes back. To clear it: stop the daemon, end the supervisor process too, start the daemon
+  with `env -u AGENTIC_FORGE_ROLE codex app-server daemon start`, then start a fresh thread for each affected
+  window. The durable guard is the card's own `applies_to`: no card is injected in every directory outside those
+  it lists ([Configuration](configuration.md#where-a-card-is-injected); ADR 0118, amendment of 2026-12-24). Seats
+  that start in one directory, or in subdirectories of one listed directory, still all get the card; for them the
+  remedy is keeping the variable off the shared server (the procedure above), giving each seat its own working
+  directory, or running one server per seat.
 - **Skill commands that call `bin/af.py` may not resolve** (per source). Codex sets `${CLAUDE_PLUGIN_ROOT}` only for
   hook commands (`hooks/src/engine/discovery.rs:315-320, 747-749`). The model's own shell commands run where it is
   unset, so a skill line such as `python3 -E "${CLAUDE_PLUGIN_ROOT}/bin/af.py" stack-detect` points at `/bin/af.py`.

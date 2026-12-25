@@ -7,6 +7,50 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Added
+
+- **A role card can say which directories it applies in** (ADR 0118, amendment of 2026-12-24; Origin25 field report,
+  known issues 15 and 16). Six Codex seats on one shared app-server all got the Research seat's card, since every
+  thread gets the `AGENTIC_FORGE_ROLE` of the process that started the server. A card's optional `applies_to`, a list
+  of `/...` or `~/...` directories or one string (at most 32), is matched strictly: the real path of the session's
+  `cwd` from the hook payload must be an entry or lie beneath it, compared case-sensitively, and each entry is taken
+  as written (`~` expanded, one trailing `/` dropped), never resolved or stat'ed, so write each as its real path.
+  Outside every entry no card is injected, only a one-line header and a notice saying why. It fails closed: present
+  with no usable directory (an empty list, a wrong type, only bad entries), or in frontmatter that cannot be read but
+  mentions it, the card is injected nowhere; bad entries beside good ones are counted in one notice,
+  never echoed. The key is used only when it is exactly one top-level `applies_to` and the card names it as a key
+  nowhere else: every occurrence in the frontmatter counts (any case, near-synonyms such as `apply_to` or
+  `applies.to`, quoted, nested, or twice in one flow mapping), and in the body a line that starts with it. Anything
+  else, such as a duplicate key, a nested or misspelt one, or one pushed into the body by a title line above the
+  fence, withholds the card. Unreadable frontmatter that mentions it at all fails closed too, and a `cwd` that is not
+  absolute (a payload without one) is outside every entry. It tells seats apart only by directory: seats that start
+  in one directory, or in subdirectories of one listed directory, still all get the card. The user-level `roles.applies_to` keeps its lenient comparison.
+
+### Fixed
+
+- **A byte-order mark or blank lines before a role card's frontmatter no longer hide it** (ADR 0118, amendment of
+  2026-12-24). The card reader looked for `---` at the very start of the file, so a card saved with a UTF-8 BOM, or
+  with blank lines above the fence, had its frontmatter injected as body text and none of it applied: no narrowing,
+  no pointers, no `applies_to`. One leading U+FEFF and whitespace-only lines are now skipped first, for every card: a
+  card whose first non-blank line is `---` is read as opening frontmatter, as one with `---` at its first byte
+  already was.
+
+### Changed
+
+- **Behaviour change: a role card whose body has a line starting with `applies_to:` is no longer injected** (ADR
+  0118, amendment of 2026-12-24). Such a line is read as a key pushed out of the frontmatter (by a title line or an
+  indented fence above it), so the card fails closed, with a notice, even if it never meant the key. Mention it
+  mid-line, in a `#` comment line or without the colon. Prose such as `Applies to: backend PRs` or `**Applies to:**`
+  does not count. Likewise, frontmatter that cannot be read and contains words such as `apply to` or `applied to`,
+  or a YAML escape (`\x`, `\u`, `\U`), now withholds the card instead of injecting its body; so does frontmatter
+  that names `applies_to` and repeats any key.
+- **docs/codex.md records how a role reaches a Codex thread** (known issues 15 and 16). The variable does reach the
+  hook (codex-cli 0.177.3 with app-server 0.179.0 and 0.180.0); a shared app-server gives every thread the variable of
+  the process that started it; `codex app-server daemon stop` leaves the `pid-update-loop` supervisor alive, and an
+  auto-update respawns the server from its environment. It gives the restart procedure (stop the daemon, end the
+  supervisor, `env -u AGENTIC_FORGE_ROLE codex app-server daemon start`, a fresh thread per affected window) and names
+  the card's `applies_to` as the durable guard. docs/configuration.md gains "Where a card is injected".
+
 ## [2026.12.5] - 2026-12-11
 
 ### Fixed

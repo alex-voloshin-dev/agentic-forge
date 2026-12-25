@@ -1275,6 +1275,622 @@ def test_the_schema_takes_applies_to_as_a_list_or_a_string(tmp_path: Path) -> No
     assert any("the whole file is dropped" in w for w in resolved.warnings)
 
 
+# --- a card's own applies_to: where the card is injected (amendment 2026-12-24) -----------------
+
+
+def _seats(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A checkout with two seat directories, as Codex seats each start in their own: (repo, seat a,
+    seat b)."""
+    repo = _repo(tmp_path)
+    (repo / "seat-a" / "src").mkdir(parents=True)
+    (repo / "seat-b").mkdir()
+    return repo, repo / "seat-a", repo / "seat-b"
+
+
+def _outside_notice(name: str = "reviewer") -> str:
+    return (
+        f"agentic-forge: role {name}: its card applies only in the directories its applies_to "
+        "lists, and this session's directory is not one, so no card is injected. A shared server "
+        "or an inherited environment can carry another window's AGENTIC_FORGE_ROLE (see "
+        "agentic-forge's docs/codex.md)."
+    )
+
+
+def _outside(name: str = "reviewer", *notices: str) -> roles.Loaded:
+    return roles.Loaded(
+        notices=(*notices, _outside_notice(name)),
+        name=name,
+        header=f"Role: {name} — card not injected here: this directory is outside its applies_to",
+    )
+
+
+_UNUSABLE = roles.Loaded(
+    notices=(
+        "agentic-forge: role reviewer: the card's applies_to has no usable directory (a safe /... "
+        "or ~/... path), so the card is not injected.",
+    ),
+    name="reviewer",
+    header="Role: reviewer — card not injected: its applies_to has no usable directory",
+)
+_UNREADABLE = roles.Loaded(
+    notices=(
+        "agentic-forge: role reviewer: the card's frontmatter cannot be read, or repeats a key, "
+        "and it has an applies_to or an escape that may spell one, so the card is not injected.",
+    ),
+    name="reviewer",
+    header=(
+        "Role: reviewer — card not injected: its frontmatter, with an applies_to, cannot be read "
+        "or repeats a key"
+    ),
+)
+
+
+def _card_bad(count: int = 1) -> str:
+    noun = "entry that is" if count == 1 else "entries that are"
+    return (
+        f"agentic-forge: role reviewer: the card's applies_to has {count} {noun} not a safe /... "
+        "or ~/... path (letters, digits and ._/@+- only, no '.' or '..' segment) or past the "
+        "first 32; ignored."
+    )
+
+
+def test_a_cards_applies_to_injects_it_only_inside(tmp_path: Path, role) -> None:
+    """The field case: seats on one shared server all carry one seat's role, so the card must say
+    where it belongs. Outside, nothing of the card is used: not its body, not its narrowing."""
+    repo, seat_a, seat_b = _seats(tmp_path)
+    _card(repo, f"---\napplies_to: [{seat_a}]\nskills_allow: [develop]\n---\nSeat A body.\n")
+    role("reviewer")
+    for here in (seat_a, seat_a / "src"):
+        loaded = roles.load(here)
+        assert loaded.notices == () and loaded.role is not None
+        assert loaded.role.body == "Seat A body." and loaded.role.skills_allow == ("develop",)
+    for here in (seat_b, repo):
+        loaded = roles.load(here)
+        assert loaded == _outside()
+        assert roles.render(loaded) == loaded.header
+        context = session_start.build_context(str(here))
+        assert "Seat A body." not in context and loaded.header in context
+        assert session_start.routing_note() in context  # not narrowed by a card that is not here
+
+
+def test_the_session_start_hook_follows_a_cards_applies_to(
+    tmp_path: Path, monkeypatch, capsys, role
+) -> None:
+    repo, seat_a, seat_b = _seats(tmp_path)
+    _card(repo, f"---\napplies_to: {seat_a}\n---\nSeat A body.\n")  # the string form
+    role("reviewer")
+    out = _main(seat_b, monkeypatch, capsys, sid="o1")
+    assert out["systemMessage"] == _outside_notice()
+    context = _context(out)
+    assert "Seat A body." not in context
+    assert "Role: reviewer — card not injected here: this directory is outside its applies_to" in (
+        context
+    )
+    assert "systemMessage" not in _main(seat_b, monkeypatch, capsys, sid="o1")  # said once
+    inside = _main(seat_a, monkeypatch, capsys, sid="i1")
+    assert "systemMessage" not in inside
+    assert "Seat A body." in _context(inside)
+    assert _first_line(repo).search(_context(inside))
+
+
+def test_a_cards_applies_to_takes_a_home_path(tmp_path: Path, monkeypatch, role) -> None:
+    home = (tmp_path / "home").resolve()
+    monkeypatch.setenv("HOME", str(home))
+    repo = _checkout(home / "code" / "repo")
+    (repo / "seat-a").mkdir()
+    (repo / "seat-b").mkdir()
+    _card(repo, "---\napplies_to: ['~/code/repo/seat-a']\n---\nBody.\n")
+    role("reviewer")
+    assert roles.load(repo / "seat-a").role is not None
+    assert roles.load(repo / "seat-b") == _outside()
+    (repo / "seat-a2").mkdir()  # the entry is a prefix of its path, and it is not inside
+    assert roles.load(repo / "seat-a2") == _outside()
+
+
+def test_a_cards_applies_to_matches_the_cwds_real_path_only(tmp_path: Path, role) -> None:
+    """Strict: the cwd is resolved, the entry is compared as written. A link into a listed seat is
+    inside; a link inside a listed seat that leads to another seat is not; an entry written through
+    a link does not cover its target, nor anything reached through it."""
+    repo, seat_a, seat_b = _seats(tmp_path)
+    base = tmp_path.resolve()
+    (base / "cwd-link").symlink_to(seat_a)
+    (seat_a / "to-b").symlink_to(seat_b)  # committed in seat a, leading to seat b
+    _card(repo, f"---\napplies_to: [{seat_a}]\n---\nBody.\n")
+    role("reviewer")
+    assert roles.load(base / "cwd-link").role is not None  # its real path is seat a
+    assert roles.load(base / "cwd-link" / "src").role is not None
+    assert roles.load(seat_a / "to-b") == _outside()  # written inside a, really in b
+    (base / "entry-link").symlink_to(seat_a)
+    _card(repo, f"---\napplies_to: [{base / 'entry-link'}]\n---\nBody.\n")
+    for here in (seat_a, base / "entry-link", base / "entry-link" / "src"):
+        assert roles.load(here) == _outside()  # write each entry as its real path
+
+
+def _case_sensitive(path: Path) -> bool:
+    probe = path / "CaseProbe"
+    probe.mkdir()
+    try:
+        return not (path / "caseprobe").exists()
+    finally:
+        probe.rmdir()
+
+
+def test_a_cards_applies_to_is_compared_case_sensitively(tmp_path: Path, role) -> None:
+    """A directory differing only in case is another directory. On a case-insensitive file system
+    a case mismatch withholds the card, the safe direction (the next test)."""
+    repo = _repo(tmp_path)
+    if not _case_sensitive(repo):
+        pytest.skip("a case-insensitive file system cannot hold Seat-A and sEAT-a apart")
+    (repo / "Seat-A").mkdir()
+    (repo / "sEAT-a").mkdir()
+    _card(repo, f"---\napplies_to: [{repo / 'Seat-A'}]\n---\nBody.\n")
+    role("reviewer")
+    assert roles.load(repo / "Seat-A").role is not None
+    assert roles.load(repo / "sEAT-a") == _outside()
+
+
+def test_an_entry_in_another_case_than_the_real_path_withholds_the_card(tmp_path: Path, role):
+    """Entries are compared as text, case-sensitively, against the real path of the session's
+    directory. On macOS realpath does not normalise case, so an entry is written in the directory's
+    actual case; here the real path is `seat-a` and the entry `SEAT-A`, which never matches."""
+    repo, seat_a, _ = _seats(tmp_path)
+    _card(repo, f"---\napplies_to: [{repo / 'SEAT-A'}]\n---\nBody.\n")
+    role("reviewer")
+    assert roles.load(seat_a) == _outside()
+
+
+def test_a_missing_entry_is_never_matched_and_never_stated(tmp_path: Path, monkeypatch, role):
+    """Entries are compared as written, never resolved or stat'ed, so a committed card cannot make
+    the hook touch the paths it lists (an automount, say); one that does not exist only never
+    matches, without a notice."""
+    repo, seat_a, seat_b = _seats(tmp_path)
+    probe = "/af-never-touched/automount"
+    _card(repo, f"---\napplies_to: [{seat_a}, {probe}, '~/af-never-touched']\n---\nBody.\n")
+    role("reviewer")
+    touched: list[str] = []
+    for fn in ("realpath", "isdir", "exists", "lexists", "islink"):
+        original = getattr(os.path, fn)
+
+        def spy(path, *args, _original=original, **kwargs):
+            touched.append(str(path))
+            return _original(path, *args, **kwargs)
+
+        monkeypatch.setattr(os.path, fn, spy)
+    for fn in ("stat", "lstat"):
+        original = getattr(os, fn)
+
+        def spy_os(path, *args, _original=original, **kwargs):
+            touched.append(str(path))
+            return _original(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, fn, spy_os)
+    inside = roles.load(seat_a)
+    outside = roles.load(seat_b)
+    monkeypatch.undo()
+    assert inside.role is not None and inside.notices == ()
+    assert outside == _outside()
+    assert not any("af-never-touched" in path for path in touched)
+
+
+def test_applies_to_reads_at_most_32_entries(tmp_path: Path, role) -> None:
+    repo, seat_a, _ = _seats(tmp_path)
+    missing = [f"/af-missing/{i}" for i in range(31)]
+    _card(repo, f"---\napplies_to: [{', '.join([*missing, str(seat_a)])}]\n---\nBody.\n")
+    role("reviewer")
+    assert roles.load(seat_a).role is not None  # the 32nd is read
+    late = [*missing, "/af-missing/x", str(seat_a)]
+    _card(repo, f"---\napplies_to: [{', '.join(late)}]\n---\nBody.\n")
+    assert roles.load(seat_a) == _outside("reviewer", _card_bad(1))  # the 33rd counts as bad
+
+
+def test_a_cards_applies_to_drops_one_trailing_slash(tmp_path: Path, role) -> None:
+    repo, seat_a, seat_b = _seats(tmp_path)
+    _card(repo, f"---\napplies_to:\n  - {seat_a}/\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(seat_a)
+    assert loaded.notices == () and loaded.role is not None
+    assert roles.load(seat_b) == _outside()
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["[]", "", "7", "true", "[relative/x, '/a/../b', '~/', '/', '//']", "[3, false]"],
+)
+def test_a_cards_applies_to_without_a_usable_directory_fails_closed(
+    tmp_path: Path, monkeypatch, capsys, role, value: str
+) -> None:
+    """Present but empty, of the wrong type (a null included), or with no good entry: the card is
+    injected nowhere, and no entry is echoed."""
+    repo, seat_a, _ = _seats(tmp_path)
+    _card(repo, f"---\napplies_to: {value}\nconsent_scope: sitting\n---\nSecret body.\n")
+    role("reviewer")
+    for here in (repo, seat_a):
+        assert roles.load(here) == _UNUSABLE
+    out = _main(seat_a, monkeypatch, capsys)
+    assert out["systemMessage"] == _UNUSABLE.notices[0]
+    assert "Secret body." not in _context(out) and _UNUSABLE.header in _context(out)
+    assert "relative/x" not in out["systemMessage"]
+
+
+def test_a_cards_applies_to_as_a_mapping(tmp_path: Path, role, reader: str) -> None:
+    """With PyYAML, a mapping is of the wrong type. The strict reader refuses the whole block, and
+    frontmatter that cannot be read but has an applies_to line fails closed too."""
+    repo, seat_a, _ = _seats(tmp_path)
+    _card(repo, f"---\napplies_to: {{dir: {seat_a}}}\n---\nBody.\n")
+    role("reviewer")
+    assert roles.load(seat_a) == (_UNUSABLE if reader == "pyyaml" else _UNREADABLE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\napplies_to: [unclosed\n---\nBody.\n",
+        "---\ninject: [unclosed\napplies_to:   [/x]\n---\nBody.\n",
+        "---\napplies_to\t: [/x\nno closing fence\nBody.\n",
+    ],
+)
+def test_unreadable_frontmatter_with_applies_to_fails_closed(
+    tmp_path: Path, role, text: str
+) -> None:
+    """The key may have meant to keep the card out of here: found by its line only, never parsed,
+    nothing of it echoed."""
+    repo, seat_a, _ = _seats(tmp_path)
+    _card(repo, text)
+    role("reviewer")
+    assert roles.load(seat_a) == _UNREADABLE
+
+
+_NOT_ONE_KEY = roles.Loaded(
+    notices=(
+        "agentic-forge: role reviewer: the card names applies_to in a way that is not exactly one "
+        "top-level applies_to key (a duplicate, nested, misspelt or near-synonym, or outside "
+        "readable frontmatter), so the card is not injected. In the body, do not start a line "
+        "with applies_to:.",
+    ),
+    name="reviewer",
+    header="Role: reviewer — card not injected: applies_to is not exactly one top-level key",
+)
+
+
+@pytest.mark.parametrize(
+    "front",
+    [
+        '"applies_to": [/x]',
+        "'applies_to': [/x]",
+        "ledger:\n  applies_to: [/x]",
+        "also_read: {applies_to: [/x]}",
+        "{applies_to: [/x]}",
+        "Applies-To: /x",
+        "? applies_to\n: [/x]",
+        "x: 1  # APPLIESTO",
+    ],
+)
+def test_any_applies_to_token_in_unreadable_frontmatter_fails_closed(
+    tmp_path: Path, role, front: str
+) -> None:
+    """Quoted, indented, in a flow mapping, as a `? ` key, in another spelling or case: the token
+    anywhere in a block that cannot be read withholds the card, under either reader."""
+    repo, seat_a, _ = _seats(tmp_path)
+    _card(repo, f"---\n{front}\ninject: [unclosed\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(seat_a)
+    assert loaded == _UNREADABLE
+    assert "[/x]" not in "".join(loaded.notices)  # nothing of it is echoed
+
+
+@pytest.mark.parametrize(
+    ("text", "strict_reader"),
+    [
+        # Readable to both readers: the structural rule decides.
+        ("---\napplies_to: [{b}]\napplies_to: [{a}]\n---\nBody.\n", "duplicate"),
+        ("---\nApplies_To: [{a}]\n---\nBody.\n", "not-one-key"),  # misspelt
+        ("---\nAPPLIES_TO: [{a}]\n---\nBody.\n", "not-one-key"),
+        ("---\nappliesto: [{a}]\n---\nBody.\n", "not-one-key"),
+        ("---\napplies_to: [{a}]\nApplies_To: [{a}]\n---\nBody.\n", "not-one-key"),
+        ("# Role\n---\napplies_to: [{a}]\n---\nBody.\n", "not-one-key"),  # a title line first
+        ("  ---\napplies_to: [{a}]\n  ---\nBody.\n", "not-one-key"),  # an indented fence
+        ("\u200b---\napplies_to: [{a}]\n---\nBody.\n", "not-one-key"),  # a zero-width char
+        ("\ufeff\ufeff---\napplies_to: [{a}]\n---\nBody.\n", "not-one-key"),  # a second BOM
+        ("---\nskills_allow: [develop]\n---\nBody.\napplies_to: x\n", "not-one-key"),  # body
+        ("---\napplies_to: [{a}]\n---\nBody.\n  - Applies_To: x\n", "not-one-key"),
+        ("---\napply_to: [{a}]\n---\nBody.\n", "not-one-key"),  # near-synonyms
+        ("---\napplied_to: [{a}]\n---\nBody.\n", "not-one-key"),
+        ("---\napplies_to: [{a}]\nx: 1  # applies_to: [{b}]\n---\nBody.\n", "not-one-key"),
+        # PyYAML reads these; the strict reader cannot, and withholds them as unreadable.
+        ("---\ninject:\n  applies_to: [{a}]\n---\nBody.\n", "unreadable"),  # nested
+        ("---\ncompact_keep:\n  applies_to: [{a}]\n---\nBody.\n", "unreadable"),
+        ("---\napplies-to: [{a}]\n---\nBody.\n", "unreadable"),
+        ("---\napplies to: [{a}]\n---\nBody.\n", "unreadable"),
+        ('---\n"applies_to ": [{a}]\n---\nBody.\n', "unreadable"),
+        ("---\nalso_read: {{applies_to: [{a}]}}\n---\nBody.\n", "unreadable"),  # a flow mapping
+        ("---\n{{applies_to: [{b}], applies_to: [{a}]}}\n---\nBody.\n", "unreadable-both"),
+        # An escaped spelling after or before a plain key: PyYAML would keep the last unseen.
+        ('---\napplies_to: [{a}]\n"applies\\u005fto": [{b}]\n---\nBody.\n', "unreadable-both"),
+        ('---\n"applies\\x5fto": [{b}]\napplies_to: [{a}]\n---\nBody.\n', "unreadable-both"),
+        ("---\n<<: {{applies_to: [{b}]}}\napplies_to: [{a}]\n---\nBody.\n", "unreadable-both"),
+        # A lone escaped key: no line counts; PyYAML reads it, the strict reader cannot.
+        ('---\n"applies\\u005fto": [{a}]\n---\nBody.\n', "unreadable"),
+        # An escaped line break joins the halves: `? "applies\<newline>_to"` is `applies_to` to YAML
+        # (an implicit `key:` cannot span lines, so that form is unreadable to both readers).
+        ('---\n? "applies\\\n_to"\n: [{a}]\n---\nBody.\n', "unreadable"),
+        ('---\napplies_to: [{a}]\n? "applies\\\n_to"\n: [{b}]\n---\nBody.\n', "unreadable-both"),
+        ('---\n"applies\\\n_to": [{a}]\n---\nBody.\n', "unreadable-both"),
+        # Pushed out of the frontmatter by a title line or an indented fence.
+        ("# Role\n---\napplies.to: [{a}]\n---\nBody.\n", "not-one-key"),
+        ("# Role\n---\n? applies_to\n: [{a}]\n---\nBody.\n", "not-one-key"),
+        ("  ---\n? applies_to\n: [{a}]\n  ---\nBody.\n", "not-one-key"),
+        # U+00A0 is not YAML indentation: to PyYAML this line is a key holding a nested applies_to,
+        # so it is counted, not skipped as a comment line.
+        ("---\napplies_to: [{a}]\n\u00a0#x: {{applies_to: [{b}]}}\n---\nBody.\n", "not-one-key"),
+        ("---\napplies.to: [{a}]\n---\nBody.\n", "unreadable"),
+    ],
+)
+def test_applies_to_counts_only_as_exactly_one_top_level_key(
+    tmp_path: Path, role, reader: str, text: str, strict_reader: str
+) -> None:
+    """One structural rule instead of a check per spelling: every occurrence of applies_to as a key
+    in the frontmatter, and every body line it starts, is counted, and the key is taken only when it
+    is exactly one top-level `applies_to` and the count is one. A repeated key, which PyYAML would
+    resolve last-wins, makes the frontmatter unread. Anything else withholds the card, even inside,
+    unechoed. `strict_reader` says how each reader withholds it: "unreadable" when only the strict
+    reader cannot read it, "duplicate" when only PyYAML refuses it, "unreadable-both" when neither
+    reads it."""
+    repo, seat_a, seat_b = _seats(tmp_path)
+    _card(repo, text.format(a=seat_a, b=seat_b))
+    role("reviewer")
+    unread = {
+        "pyyaml": ("duplicate", "unreadable-both"),
+        "fallback": ("unreadable", "unreadable-both"),
+    }[reader]
+    expected = _UNREADABLE if strict_reader in unread else _NOT_ONE_KEY
+    assert roles.load(seat_a) == expected
+    assert roles.load(seat_b) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\napplies_to: [{a}]  # where this card applies\n---\nBody.\n",
+        "---\n# applies_to: [/elsewhere] was the old list\napplies_to: [{a}]\n---\nBody.\n",
+        "---\napplies_to: [{a}]\n---\n# applies_to: a heading, read as a comment line\n",
+        "---\napplies_to: [{a}]\n---\nMention applies_to without a colon.\n",
+        "---\napplies_to: [{a}]\n---\nSee `applies_to: [...]` above, mid-line.\n",
+        "---\napplies_to: [{a}]\n---\nApplies to: backend PRs.\n**Applies to:** all reviews.\n",
+        "---\napplies_to:\n  - {a}\n---\nBody.\n",
+        "---\n? applies_to\n: [{a}]\n---\nBody.\n",
+    ],
+)
+def test_one_top_level_applies_to_with_comments_and_prose_still_works(
+    tmp_path: Path, role, reader: str, text: str
+) -> None:
+    """Comment lines do not count, nor a mention without a colon: the single key still decides."""
+    if reader == "fallback" and text.startswith("---\n?"):
+        pytest.skip("the strict reader does not take a `? ` key")
+    repo, seat_a, seat_b = _seats(tmp_path)
+    _card(repo, text.format(a=seat_a))
+    role("reviewer")
+    assert roles.load(seat_a).role is not None
+    assert roles.load(seat_b) == _outside()
+
+
+def test_the_repeat_check_tells_key_types_apart_and_refuses_aliases(reader: str) -> None:
+    """`1`, `true` and `1.0` are different keys to the check, as written; an alias, which the shared
+    parse refuses first anyway, makes the block count as unread rather than expand."""
+    if reader == "fallback":
+        pytest.skip("the repeat check runs only after PyYAML has read the block")
+    assert roles._repeats_a_key("applies_to: [/a]\n1: x\ntrue: y\n1.0: z\n") is False
+    assert roles._repeats_a_key("applies_to: [/a]\nm: {a: 1, a: 2}\n") is True
+    assert roles._repeats_a_key("applies_to: &x [/a]\nb: *x\n") is True
+
+
+def test_a_repeated_key_without_applies_to_keeps_the_last_value(tmp_path: Path, role) -> None:
+    """The duplicate refusal is for applies_to only: a card that repeats another key reads as
+    before, PyYAML and the strict reader both keeping the last value."""
+    repo, _, seat_b = _seats(tmp_path)
+    _card(repo, "---\ninject: compact\ninject: always\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(seat_b)
+    assert loaded.notices == () and loaded.role is not None and loaded.role.inject == "always"
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_the_repeat_check_on_a_large_mapping_stays_in_bounds(
+    tmp_path: Path, role, reader: str, nested: bool
+) -> None:
+    """A readable block just under MAX_CARD_BYTES that names applies_to, so the shared parse and
+    roles' repeat check both read it: flat, and as one nested mapping."""
+    indent, head = ("  ", "m:\n") if nested else ("", "")
+    lines, size = [], 0
+    while size < roles.MAX_CARD_BYTES - 200:
+        line = f"{indent}k{len(lines)}: v\n"
+        lines.append(line)
+        size += len(line)
+    repo, seat_a, _ = _seats(tmp_path)
+    card = f"---\napplies_to: [{seat_a}]\n{head}{''.join(lines)}---\nBody.\n"
+    assert roles.MAX_CARD_BYTES - 400 < len(card.encode("utf-8")) <= roles.MAX_CARD_BYTES
+    _card(repo, card)
+    role("reviewer")
+    started = time.perf_counter()
+    loaded = roles.load(seat_a)
+    assert time.perf_counter() - started < 5  # 0.6 s measured; the quadratic regex took ~10 s
+    if nested and reader == "fallback":  # the strict reader takes no nesting: withheld, unread
+        assert loaded == _UNREADABLE
+    else:
+        assert loaded.role is not None and loaded.role.body == "Body."
+
+
+@pytest.mark.parametrize(
+    "body", ["Applies to: backend PRs.", "**Applies to:** every review.", "It applies to: all."]
+)
+def test_english_applies_to_in_a_body_without_the_key_changes_nothing(
+    tmp_path: Path, role, body: str
+) -> None:
+    """Prose is not a key: a blank inside the word, or anything before it on the line, and it is
+    not counted, so a card that never used applies_to loads as before (review round 4)."""
+    repo, _, seat_b = _seats(tmp_path)
+    _card(repo, f"---\nskills_allow: [develop]\n---\n{body}\n")
+    role("reviewer")
+    loaded = roles.load(seat_b)
+    assert loaded.notices == () and loaded.role is not None and loaded.role.body == body
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "applies to" + " " * 65000 + "x",
+        "applies_to" + " " * 65000 + "x",
+        "?" + " " * 65000 + "x",
+        "applies_to" + " " * 32000 + '"' + " " * 32000 + "x",
+        "applies_to " * 5900,
+    ],
+)
+@pytest.mark.parametrize(
+    "shape", ["{t}", "---\n{t}\n---\nB\n", "---\n{t}\ninject: [x\n---\nB\n", "---\n{t}\n"]
+)
+def test_finding_applies_to_is_linear(tmp_path: Path, role, text: str, shape: str) -> None:
+    """A 64 KiB card must not near the SessionStart timeout: the round-4 pattern, with two adjacent
+    unbounded blank runs, took about 2 s on 32,000 blanks (review round 4). Body only, frontmatter,
+    unreadable frontmatter and unclosed fences, each read whole by load."""
+    card = shape.format(t=text)
+    assert len(card.encode("utf-8")) <= roles.MAX_CARD_BYTES  # else load would not read it
+    started = time.perf_counter()
+    roles._key_count(card)
+    roles._APPLIES_TO_TOKEN.search(card)
+    assert time.perf_counter() - started < 0.5
+    repo, seat_a, _ = _seats(tmp_path)
+    _card(repo, card)
+    role("reviewer")
+    started = time.perf_counter()
+    roles.load(seat_a)
+    assert time.perf_counter() - started < 5  # 0.6 s measured; the quadratic regex took ~10 s
+
+
+def test_the_commented_applies_to_in_the_example_card_does_not_count(tmp_path: Path) -> None:
+    example = (_REPO / "docs" / "examples" / "roles" / "code-reviewer.md").read_text("utf-8")
+    assert "# applies_to: [" in example
+    _, loaded = _example_role(tmp_path)
+    assert loaded.notices == () and loaded.role is not None
+
+
+@pytest.mark.parametrize("lead", ["\ufeff", "\n  \n\t\n", "\ufeff\r\n\r\n"])
+def test_a_bom_and_blank_lines_before_the_frontmatter_are_skipped(
+    tmp_path: Path, role, reader: str, lead: str
+) -> None:
+    """A fix for every card: one byte-order mark and blank lines before the opening fence used to
+    hide the frontmatter, which was then injected as body and narrowed nothing."""
+    repo, seat_a, seat_b = _seats(tmp_path)
+    _card(repo, f"{lead}---\nskills_allow: [develop]\napplies_to: [{seat_a}]\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(seat_a)
+    assert loaded.notices == (), reader
+    assert loaded.role is not None and loaded.role.body == "Body."
+    assert loaded.role.skills_allow == ("develop",)
+    assert roles.load(seat_b) == _outside()
+
+
+def test_a_relative_cwd_is_outside_every_entry(tmp_path: Path, monkeypatch, capsys, role) -> None:
+    """The hooks fall back to "." when a payload has no cwd: that is no session's own directory, so
+    a card with applies_to is not injected, even when the process happens to run inside."""
+    repo, seat_a, _ = _seats(tmp_path)
+    _card(repo, f"---\napplies_to: [{seat_a}]\n---\nSeat A body.\n")
+    role("reviewer")
+    monkeypatch.chdir(seat_a)
+    assert roles.load(".") == _outside()
+    monkeypatch.chdir(repo)
+    assert roles.load("seat-a") == _outside()
+    assert roles.load(seat_a).role is not None  # the same place, given absolute
+    monkeypatch.chdir(seat_a)
+    payload = {"source": "startup", "session_id": "no-cwd"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    assert session_start.main() == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["systemMessage"] == _outside_notice()
+    assert "Seat A body." not in _context(out)
+
+
+def test_unreadable_frontmatter_without_applies_to_still_injects(tmp_path: Path, role) -> None:
+    repo, _, seat_b = _seats(tmp_path)
+    _card(repo, "---\ninject: [unclosed\n---\nThe body mentions applies_to without a colon.\n")
+    role("reviewer")
+    loaded = roles.load(seat_b)
+    assert loaded.role is not None
+    assert loaded.role.body == "The body mentions applies_to without a colon."
+    assert any("frontmatter could not be read" in n for n in loaded.notices)
+
+
+def test_bad_applies_to_entries_beside_good_ones_are_counted(tmp_path: Path, role) -> None:
+    repo, seat_a, seat_b = _seats(tmp_path)
+    _card(repo, f"---\napplies_to: [relative/x, {seat_a}, '/has space']\n---\nBody.\n")
+    role("reviewer")
+    inside = roles.load(seat_a)
+    assert inside.role is not None and inside.notices == (_card_bad(2),)
+    assert roles.load(seat_b) == _outside("reviewer", _card_bad(2))
+
+
+def test_outside_applies_to_a_compaction_reads_nothing_of_the_card(
+    tmp_path: Path, monkeypatch, capsys, role
+) -> None:
+    repo, seat_a, seat_b = _seats(tmp_path)
+    ledger = _ledger(repo, "LEDGER ROW\n")
+    keep = _ledger(repo, "keep\n", name="keep.md")
+    _card(
+        repo,
+        f"---\napplies_to: [{seat_a}]\nledger: {ledger}\nledger_inline: 100\n"
+        f"compact_keep: {keep}\nconsent_scope: sitting\n---\nBody.\n",
+    )
+    role("reviewer")
+    assert roles.load(seat_b, source="compact") == _outside()
+    context = _context(_main(seat_b, monkeypatch, capsys, source="compact"))
+    assert "LEDGER ROW" not in context and "Body." not in context and ledger not in context
+    # The pre-compact hook prints the plain instruction, as for a card it could not read: nothing
+    # from the card (neither consent_scope nor compact_keep) is used.
+    assert _pre_compact(seat_b, monkeypatch, capsys) == roles.COMPACT_INSTRUCTION + "\n"
+    inside = _pre_compact(seat_a, monkeypatch, capsys)
+    assert roles.SITTING in inside and f"re-read {repo}/{keep}" in inside
+    head = roles.load(seat_a, source="compact")
+    assert head.role is not None and head.role.ledger_head == "LEDGER ROW"
+
+
+def test_the_applies_to_notice_fits_with_the_longest_role_name(tmp_path: Path, role) -> None:
+    name = "r" * 40
+    repo, _, seat_b = _seats(tmp_path)
+    (repo / "elsewhere").mkdir()
+    _card(repo, f"---\napplies_to: [{repo / 'elsewhere'}, x]\n---\nBody.\n", name=name)
+    role(name)
+    loaded = roles.load(seat_b)
+    assert loaded.notices[-1] == _outside_notice(name)  # whole, not clipped
+    assert all(roles.units(n) <= roles.MAX_NOTICE_UNITS for n in loaded.notices)
+
+
+def test_a_users_own_card_follows_its_applies_to_not_roles_applies_to(
+    tmp_path: Path, monkeypatch, role
+) -> None:
+    """The user-level roles.applies_to governs only the no-role notice; the card's own key decides
+    where the card is injected."""
+    fleet = (tmp_path / "fleet").resolve()
+    seat = _checkout(fleet / "seat")
+    other = _checkout(fleet / "other")
+    cards = _own_cards(tmp_path, monkeypatch, [str(fleet)])
+    _card(tmp_path, f"---\napplies_to: [{seat}]\n---\nMine.\n", where=str(cards))
+    role("reviewer")
+    loaded = roles.load(seat)
+    assert loaded.role is not None and loaded.role.users and loaded.role.body == "Mine."
+    assert roles.load(other) == _outside()
+
+
+def test_the_docs_say_where_a_card_is_injected() -> None:
+    config = _flat(_REPO / "docs" / "configuration.md")
+    assert "#### Where a card is injected" in config
+    assert "| `applies_to: [<dir>, ...]` |" in config
+    assert "**Write each entry as its real path**" in config
+    assert "compared **case-sensitively**" in config
+    codex = _flat(_REPO / "docs" / "codex.md")
+    assert "`AGENTIC_FORGE_ROLE` reaches the hook, and whether" not in codex
+    assert "`env -u AGENTIC_FORGE_ROLE codex app-server daemon start`" in codex
+    adr = _flat(_REPO / "docs" / "architecture" / "decisions" / "0118-role-profiles.md")
+    assert "## Amendment (2026-12-24): a card's own applies_to" in adr
+
+
 def _worktree(tmp_path: Path) -> tuple[Path, Path]:
     main = _repo(tmp_path)
     (main / ".git" / "worktrees" / "wt").mkdir(parents=True)

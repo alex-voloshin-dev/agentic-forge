@@ -134,6 +134,7 @@ also_read: [.agentic-forge/ledgers/standing-limits.md, 'board:fleet/standing-lim
 handoff: board:roles/reviewer/handoff   # where the latest handoff is: a pointer, never read
 compact_keep: .agentic-forge/ledgers/reviewer-keep.md   # re-read after a compaction
 consent_scope: sitting         # only if your fleet's rule is that approvals end with the sitting
+# applies_to: [~/code/repo/reviewer]   # only in these directories; with none usable, nowhere
 ---
 # Role: <name>
 
@@ -167,7 +168,12 @@ only when your user-level `roles.dir` names a directory outside the checkout. Su
 anywhere but at credentials, and files under that directory may be read in, labelled as not from the
 user. A session started there without the variable is told once that cards exist, in every directory;
 the user-level `roles.applies_to` (a list of `/...` or `~/...` directories) limits that notice to the
-directories your role windows start in, and changes nothing for a session that sets a role.
+directories your role windows start in, and changes nothing for a session that sets a role. A card's
+own `applies_to`, a list of the same kind, is different: outside the directories it lists the card is
+not injected at all, and present with no usable directory it is injected nowhere. It is matched
+strictly, against the real path of the session's directory and case-sensitively, so write each entry as
+its real path. Use it where one process can carry another window's role, as when several windows run on
+one shared server.
 
 A user's instruction or approval keeps its own scope across a compaction: the summary keeps who gave
 it, where, for what and until when, and a one-action approval only while it is unused; nothing widens

@@ -295,6 +295,7 @@ that go with it (a ledger only the role writes, recovery after a restart, waking
 | `handoff: <board key or path>` | Where the latest handoff is: a board key or a file pointer checked like `ledger`, never read. Free text is refused, since it would sit outside the fence. |
 | `compact_keep: <path>` | What a compaction summary should keep, checked like `ledger`. A repository card's is only pointed at; your own card's text is inlined from under your roles directory, labelled, cut at 4,000 characters. |
 | `consent_scope: sitting` | The re-anchor line and the PreCompact instruction add "In this role an approval does not survive a restart or a compaction; ask again." Only `sitting` is accepted; anything else is ignored with a notice. |
+| `applies_to: [<dir>, ...]` | The directories (`/...` or `~/...`, each written as its real path; at most 32) this card is injected in, subdirectories included; a single string is one directory. The session's real path is compared, case-sensitively. In every directory outside those it lists no card is injected, and present without a usable directory, in frontmatter that cannot be read, or not as exactly one top-level key (a duplicate, nested, misspelt or near-synonym, or a body line starting `applies_to:`), it is injected nowhere. A working directory that is not absolute is outside. See [Where a card is injected](#where-a-card-is-injected). |
 
 A **board key** names a key on a hub board and is shown as written, never read. It has two forms:
 
@@ -315,8 +316,14 @@ with a notice. A key the plugin does not know is ignored. **The card can only na
 stays advisory: nothing blocks a skill. The card never grants a permission, a tool or a hook behaviour,
 and neither does the ledger. A role that needs a hard block uses Claude Code permissions.
 
-**Reading.** The card must be a regular UTF-8 file of at most 64 KiB, and not a link. Frontmatter that
-cannot be read is ignored with a notice, and the body is still injected. Without PyYAML, as under a bare
+**Reading.** The card must be a regular UTF-8 file of at most 64 KiB, and not a link. One byte-order
+mark and blank lines before the opening `---` are skipped: a card whose first non-blank line is `---` is
+now read as opening frontmatter, as one whose `---` is at its very first byte already was (before the fix
+of 2026-12-24 such a card's frontmatter was injected as body and narrowed nothing). Anything else before
+the fence (a title line, an indented `---`, a second byte-order mark, a zero-width character) still means
+the card has no frontmatter. Frontmatter that
+cannot be read is ignored with a notice, and the body is still injected, unless it mentions `applies_to`
+([below](#where-a-card-is-injected)). Without PyYAML, as under a bare
 `python3`, a strict reader takes only these shapes:
 
 - `key: value`, `[a, b]` with plain or wholly quoted items, and `- item` lists of one indentation;
@@ -329,6 +336,100 @@ item. Every problem gives a notice once per session (a missing card: `role <name
 and none of them stops the session. Each notice is counted on its own: when a new one comes up later in
 the session (you move into a `roles.applies_to` directory, or break another field), only the new one is
 said, not the ones already given. A notice whose text changes is a new one.
+
+#### Where a card is injected
+
+A role is chosen by the environment of the process that runs the hook, and that process is not always
+the window's own. Under Codex, several windows (threads) can run on **one shared app-server**, and every
+thread gets the `AGENTIC_FORGE_ROLE` of the process that started that server: in the field, six seats
+all got the Research seat's card ([Codex](codex.md)). A child process, or a terminal that inherited
+another window's environment, carries that window's role too. The hook cannot tell which window a
+variable was meant for, but its payload carries the session's own working directory, so seats that
+start in distinct directories can be told apart. A card may say where it belongs (ADR 0118, amendment
+of 2026-12-24):
+
+```markdown
+---
+applies_to: [/home/me/code/origin25/research, ~/work/research]   # or one string
+---
+```
+
+- **How it decides.** The card is injected when the **real path** of the session's working directory
+  (links resolved) is a listed directory or lies beneath one, compared **case-sensitively**, component
+  by component. So subdirectories, and worktrees nested inside a listed directory, are covered; list
+  the narrowest directories that hold the role's windows. A working directory that is not absolute (a
+  hook payload without one, where the hooks fall back to `.`) is inside no entry, so the card is not
+  injected.
+- **Entries are compared as written.** An entry is a `/...` or `~/...` path in letters, digits and
+  `._/@+-`, with no empty, `.` or `..` segment: `~` is expanded and one trailing `/` dropped, and
+  nothing else is changed. It is never resolved, and the plugin never looks at it on disk, so it need
+  not exist: a committed card cannot make the hook touch the paths it lists, and an entry that does not
+  exist (a typo, a directory not yet made) only never matches. **Write each entry as its real path**:
+  an entry written through a link (`/tmp/x` where `/tmp` is a link to `/private/tmp`, as on macOS, or a
+  home directory reached through a link) matches neither the link's target nor anything reached
+  through it. Entries are compared as text, case-sensitively, against the real path of the session's
+  directory, and `realpath` does not normalise case on macOS, so write each entry in the directory's
+  actual case. Each of these mistakes withholds the card; none can inject it elsewhere. At most 32
+  entries are read.
+- **Outside.** No card is injected and nothing from it is used: not its body, its pointers, its
+  narrowing of the routing note, its ledger copy after a compaction, its `consent_scope` or its
+  `compact_keep`. The block is one line, `Role: <name> — card not injected here: this directory is
+  outside its applies_to`, and the session is told once why, and that a shared server or an inherited
+  environment can carry another window's `AGENTIC_FORGE_ROLE`. A link inside a listed directory that
+  leads to another seat's directory is outside: it is the real path that counts. The pre-compact hook
+  prints its plain instruction, as for a card it could not read.
+- **Fails closed.** Present with no usable entry (an empty list, a null, a number, a mapping, or only
+  entries that are not a safe path), the card is injected nowhere: `Role: <name> — card not injected:
+  its applies_to has no usable directory`, with a notice saying so. Bad entries beside good ones, and
+  entries past the 32nd, are ignored and counted in one notice, never echoed.
+- **Frontmatter that cannot be read.** Frontmatter that cannot be read is ignored with a notice and the
+  body is injected, as above, unless `applies_to` occurs anywhere in it, in any case, with up to three
+  of `_`, `-`, `.` or blanks between the words, or as `apply` or `applied` ... `to` (`"applies_to":`,
+  an indented or flow-mapping key, `Applies-To:`, even in a comment; with unclosed fences, anywhere in
+  the card), or a `\x`, `\u` or `\U` escape or an escaped line break occurs in it, any of which can
+  spell the key. Then the card is injected nowhere, `Role: <name> — card not injected: its frontmatter,
+  with an applies_to, cannot be read or repeats a key`, since the key may have been meant to keep it out
+  of this directory; the header names `applies_to` even when an escape set it off. The text is only
+  looked for, never read or shown. Under a bare `python3` (no PyYAML) the strict reader takes no
+  backslash escape at all, so a backslash escape of those kinds anywhere in such a block withholds the
+  card: write the card in the shapes the strict reader takes.
+- **Exactly one top-level key.** The card is scanned for the places it names `applies_to` as a key,
+  in any case and in near-synonyms (`appl` + `y`, `ies` or `ied`, up to three of `_`, `-`, `.` or blanks,
+  then `to`: `applies-to`, `Applies_To`, `applies to`, `apply_to`, `applied.to`):
+  - **inside the frontmatter block**, every occurrence followed by an optional quote and a `:`, at any
+    depth, quoted, or in a one-line flow mapping (so `{applies_to: [/a], applies_to: [/b]}` counts twice),
+    and a `? ` explicit key; a line whose first non-blank character is `#` does not count, but an
+    inline comment after a value does;
+  - **outside it** (the body, or a card with no frontmatter), only a line that **starts** with the key
+    (after blanks and an optional `-`, `?` or `{`), with `_`, `-`, `.` or nothing inside it but no
+    blank, then `:`, or a `? applies_to` explicit key. So English such
+    as `Applies to: backend PRs` or `**Applies to:**` in a body does not count, while a key that a title
+    line, an indented fence, a second byte-order mark or an invisible character has pushed out of the
+    frontmatter does.
+
+  The key is used only when the readable frontmatter has exactly one top-level key spelt `applies_to`
+  and the count is one. Otherwise, if anything counts or the key is there, the card is injected
+  nowhere: `Role: <name> — card not injected: applies_to is not exactly one top-level key`, with a
+  notice; nothing is echoed. That one rule covers a duplicate key (a YAML reader keeps the last one
+  silently), a nested key, a misspelt or near-synonym one, and one pushed out of the frontmatter.
+  **A body line that starts with `applies_to:` withholds the card**, so mention the key mid-line, in a
+  `#` comment line, or without the colon. A comment line is one whose `#` follows only blanks or tabs.
+- **Repeated keys and escapes.** A YAML reader keeps the last of two equal keys silently, and a
+  double-quoted key can spell `applies_to` with an escape (`"applies\u005fto"`) that no line shows. So
+  frontmatter that may name `applies_to` (the word, or a `\x`, `\u` or `\U` escape) and repeats a key at
+  any depth counts as unreadable, and the card is injected nowhere. A card that never names
+  `applies_to` keeps the last of a repeated key, as before.
+- **Unlike `roles.applies_to`.** The user-level `roles.applies_to` governs only the notice given to a
+  session **without** a role. It compares leniently (the cwd and each entry as written and as resolved,
+  case-folded) and, with no good entry, gives its notice everywhere, because each extra match can only
+  add a notice. This key decides where a card's instructions reach, where an extra match would inject
+  a card into another window, so it compares strictly and fails closed.
+- **It only narrows.** Without the key a card is injected wherever its role is set, as before. The key
+  never makes a card apply where its role is not set, and works for a repository card and your own
+  alike.
+- **What it cannot tell apart.** Seats that start in the same directory, or in subdirectories of one
+  listed directory, all get the card. For them, keep the variable off the shared server (the restart
+  procedure in [Codex](codex.md)), give each seat its own working directory, or run one server per seat.
 
 ### What the test gate runs on
 

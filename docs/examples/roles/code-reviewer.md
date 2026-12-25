@@ -12,6 +12,11 @@ also_read: [.agentic-forge/ledgers/standing-limits.md]
 # board:project:github.com/org/repo#handoff/code-reviewer
 handoff: "board:roles/code-reviewer/handoff"
 compact_keep: .agentic-forge/ledgers/code-reviewer-keep.md   # re-read after a compaction
+# Where one process can carry another window's role (windows on one shared server, an inherited
+# environment), list the directories this card belongs in, each as its real path (no link on the
+# way, the exact case); outside them it is not injected, and with no usable directory (a safe /...
+# or ~/... path) it is injected nowhere:
+# applies_to: [~/code/my-repo]
 ---
 # Role: code-reviewer
 

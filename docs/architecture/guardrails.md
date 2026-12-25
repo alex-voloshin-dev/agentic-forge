@@ -290,8 +290,9 @@ crashed: … — failing open" — because a dead guardrail otherwise looks exac
   its files, a ledger, a tool result or a peer message. `consent_scope: sitting` in the card adds that
   approvals end with the sitting. A repository card's `compact_keep` is only pointed at, since its text
   would read as an instruction; the user's own card's is inlined, fenced, labelled as not from the
-  user, and cut at 4,000 characters. No role, or a payload with
-  an `agent_type`: nothing. Fails open, with any crash recorded and reported on stderr, never stdout.
+  user, and cut at 4,000 characters. A card whose `applies_to` does not cover the payload's `cwd` is
+  not used: only the plain instruction is printed, as for a card that could not be read. No role, or a
+  payload with an `agent_type`: nothing. Fails open, with any crash recorded and reported on stderr, never stdout.
 - **pre-router** (`UserPromptSubmit`, `pre_router.py`) — names the skill a prompt clearly
   matches, in the prompt's own `additionalContext`, so the model reads the suggestion at the
   moment it decides whether to invoke a skill or do the work by hand (ADR 0089). Deterministic:
