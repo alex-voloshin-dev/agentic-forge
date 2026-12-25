@@ -98,6 +98,7 @@ MAX_KEEP_CHARS = 4000  # a user's own `compact_keep`, added to the pre-compact i
 MAX_NOTICE_UNITS = 500  # one notice, in UTF-16 code units
 _MAX_ALSO_READ = 10
 _MAX_APPLIES_TO = 32  # a card's own applies_to entries read; the rest count as bad
+_MAX_WALK = 100_000  # decoded frontmatter nodes walked; a 64 KiB card holds fewer
 # A card's `applies_to` in any spelling or near-synonym (`applies-to`, `Applies To`, `apply_to`,
 # `applied.to`): `appl` + y/ies/ied, at most three blanks or `_.-`, then `to`. Anywhere in
 # frontmatter that cannot be read, quoted, indented, in a flow mapping or a comment: found, never
@@ -623,6 +624,30 @@ def _key_count(text: str) -> int:
     return count + sum(_BODY_KEY.match(line) is not None for line in body.splitlines())
 
 
+def _decoded_keys(front: Any) -> int:
+    """How many mapping keys in the decoded frontmatter, at any depth, the top level included, are
+    ``applies_to`` in any spelling or near-synonym (:data:`_APPLIES_TO_TOKEN`, matched whole after
+    ``casefold``). It sees what the text count cannot: a key a YAML escape spells, such as a nested
+    ``"applies\\u005fto"`` (PR #95). Iterative and bounded; past :data:`_MAX_WALK` nodes it answers
+    as if two such keys were found, so the caller fails closed."""
+    found = 0
+    stack: list[Any] = [front]
+    seen = 0
+    while stack:
+        node = stack.pop()
+        seen += 1
+        if seen > _MAX_WALK:
+            return max(found, 2)
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(key, str) and _APPLIES_TO_TOKEN.fullmatch(key.casefold()):
+                    found += 1
+                stack.append(value)
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
 def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
     found = _directory(cwd)
     if isinstance(found, str):
@@ -668,8 +693,8 @@ def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
         front = {}
     # Before the body or any pointer is used: the key is taken only when it is exactly one
     # top-level `applies_to` and the card names one nowhere else (:func:`_key_count`).
-    count = _key_count(raw)
-    if (count or "applies_to" in front) and not (count == 1 and "applies_to" in front):
+    count, decoded, exact = _key_count(raw), _decoded_keys(front), "applies_to" in front
+    if (count or decoded or exact) and not (exact and count == 1 and decoded == 1):
         return Loaded(
             notices=(
                 *notices,

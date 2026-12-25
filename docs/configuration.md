@@ -423,6 +423,8 @@ applies_to: [/home/me/code/origin25/research, ~/work/research]   # or one string
   frontmatter that may name `applies_to` (the word, or a `\x`, `\u` or `\U` escape) and repeats a key at
   any depth counts as unreadable, and the card is injected nowhere. A card that never names
   `applies_to` keeps the last of a repeated key, as before.
+  The decoded frontmatter is checked too: if any key at any depth other than the one top-level
+  `applies_to` is `applies_to` in any spelling once escapes are decoded, the card is injected nowhere.
 - **Unlike `roles.applies_to`.** The user-level `roles.applies_to` governs only the notice given to a
   session **without** a role. It compares leniently (the cwd and each entry as written and as resolved,
   case-folded) and, with no good entry, gives its notice everywhere, because each extra match can only

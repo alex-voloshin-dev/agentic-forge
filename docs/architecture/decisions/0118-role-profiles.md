@@ -626,7 +626,11 @@ one such string. The card is injected only when the session's cwd is inside one 
   A repeated key in a card that names no `applies_to` keeps PyYAML's last value, as before, so cards
   that never use the key are not affected. The unreadable rule also fails closed on such an escape
   (`roles._ESCAPE`), so a lone escaped key, which the strict reader cannot read, is withheld under it
-  too, as PyYAML already withheld it (an exact key with no counted line).
+  too, as PyYAML already withheld it (an exact key with no counted line). An escaped key nested
+  under another key (`settings: {"applies\u005fto": [...]}`, PR #95) shows in no line and not at the
+  top level, so the decoded frontmatter is also walked (`roles._decoded_keys`, iterative, bounded at
+  100,000 nodes): the key is used only when exactly one key at any depth is `applies_to` in any
+  spelling, and it is the top-level one.
 - **The cases left open.** All need two slips at once, a key pushed out of the frontmatter *and*
   written so that it does not start its line as a key: a blank inside the word in the body
   (`applies to:` after a title line), or an invisible character before it (a zero-width space or

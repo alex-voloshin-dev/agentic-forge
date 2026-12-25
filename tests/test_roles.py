@@ -1900,6 +1900,13 @@ def test_any_applies_to_token_in_unreadable_frontmatter_fails_closed(
         ('---\napplies_to: [{a}]\n"applies\\u005fto": [{b}]\n---\nBody.\n', "unreadable-both"),
         ('---\n"applies\\x5fto": [{b}]\napplies_to: [{a}]\n---\nBody.\n', "unreadable-both"),
         ("---\n<<: {{applies_to: [{b}]}}\napplies_to: [{a}]\n---\nBody.\n", "unreadable-both"),
+        # A nested escaped key (PR #95): no line counts and the top level has none, but the
+        # decoded frontmatter holds one. Alone, and beside a valid top-level key.
+        ('---\nsettings: {{"applies\\u005fto": [{a}]}}\n---\nBody.\n', "unreadable"),
+        (
+            '---\napplies_to: [{a}]\nsettings: {{"applies\\u005fto": [{b}]}}\n---\nB.\n',
+            "unreadable",
+        ),
         # A lone escaped key: no line counts; PyYAML reads it, the strict reader cannot.
         ('---\n"applies\\u005fto": [{a}]\n---\nBody.\n', "unreadable"),
         # An escaped line break joins the halves: `? "applies\<newline>_to"` is `applies_to` to YAML
@@ -1973,6 +1980,25 @@ def test_the_repeat_check_tells_key_types_apart_and_refuses_aliases(reader: str)
     assert roles._repeats_a_key("applies_to: [/a]\n1: x\ntrue: y\n1.0: z\n") is False
     assert roles._repeats_a_key("applies_to: [/a]\nm: {a: 1, a: 2}\n") is True
     assert roles._repeats_a_key("applies_to: &x [/a]\nb: *x\n") is True
+
+
+def test_the_decoded_frontmatter_is_walked_for_applies_to_keys() -> None:
+    """Every mapping key at any depth, through lists too, in any spelling; nothing else."""
+    front = {
+        "applies_to": ["/a"],
+        "settings": {"Apply-To": 1, "x": [{"applied.to": 2}, "applies_to"]},
+        "applies_to_x": 3,
+        1: {"note": "applies_to"},
+    }
+    assert roles._decoded_keys(front) == 3
+    assert roles._decoded_keys({"inject": "always"}) == 0
+    deep: dict[str, object] = {}
+    node = deep
+    for _ in range(roles._MAX_WALK + 1):
+        child: dict[str, object] = {}
+        node["k"] = child
+        node = child
+    assert roles._decoded_keys(deep) == 2  # past the bound: as if two, so the card fails closed
 
 
 def test_a_repeated_key_without_applies_to_keeps_the_last_value(tmp_path: Path, role) -> None:

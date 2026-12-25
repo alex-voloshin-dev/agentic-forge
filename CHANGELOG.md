@@ -20,7 +20,7 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
   mentions it, the card is injected nowhere; bad entries beside good ones are counted in one notice,
   never echoed. The key is used only when it is exactly one top-level `applies_to` and the card names it as a key
   nowhere else: every occurrence in the frontmatter counts (any case, near-synonyms such as `apply_to` or
-  `applies.to`, quoted, nested, or twice in one flow mapping), and in the body a line that starts with it. Anything
+  `applies.to`, quoted, nested, or twice in one flow mapping; the decoded keys are walked too, so an escaped nested key counts), and in the body a line that starts with it. Anything
   else, such as a duplicate key, a nested or misspelt one, or one pushed into the body by a title line above the
   fence, withholds the card. Unreadable frontmatter that mentions it at all fails closed too, and a `cwd` that is not
   absolute (a payload without one) is outside every entry. It tells seats apart only by directory: seats that start
