@@ -235,8 +235,8 @@ class Role:
     cut, in UTF-16 units. ``users`` is True for the user's own card (see the module doc).
     ``skills_allow`` is None when the card does not narrow the skills, and an empty tuple when it
     allows none; both hold bare skill names that exist. ``ledger_head`` is read on a compaction
-    only, with ``ledger_inline``; ``ledger_bytes`` is the ledger file's size when it holds more
-    than ``ledger_inline`` characters, else 0."""
+    only, with ``ledger_inline``; ``ledger_more`` says the file held more than that, and
+    ``ledger_bytes`` is then its size, 0 when the size could not be read."""
 
     name: str
     card: str
@@ -251,11 +251,12 @@ class Role:
     ledger: Pointer | None = None
     ledger_inline: int = 0
     ledger_head: str | None = None
-    ledger_bytes: int = 0
     also_read: tuple[Pointer, ...] = ()
     handoff: Pointer | None = None
     compact_keep: Pointer | None = None
     consent_scope: str | None = None  # "sitting", or None
+    ledger_more: bool = False  # last, so no positional argument moves
+    ledger_bytes: int = 0
 
     @property
     def reanchor(self) -> str:
@@ -717,11 +718,10 @@ def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
     clean = _clean(body).strip()
     ledger = fields.pointer("ledger")
     inline = fields.ledger_inline(ledger)
-    head, size = None, 0
+    head, more, size = None, False, 0
     if source == "compact" and inline and ledger is not None and ledger.real is not None:
-        head, more = _head(ledger.real, inline)
-        if head is not None and more:
-            size = _size(ledger.real)
+        head, more, size = _head(ledger.real, inline)
+        head = head or None  # nothing left after cleaning: no empty copy, no "first 0 chars" line
     role = Role(
         name=name,
         card=shown,
@@ -736,11 +736,12 @@ def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
         ledger=ledger,
         ledger_inline=inline,
         ledger_head=head,
-        ledger_bytes=size,
         also_read=fields.also_read(),
         handoff=fields.handoff(),
         compact_keep=fields.compact_keep(),
         consent_scope=fields.consent_scope(),
+        ledger_more=head is not None and more,
+        ledger_bytes=size if head is not None and more else 0,
     )
     return Loaded(role=role, notices=tuple(notices), name=name)
 
@@ -791,34 +792,30 @@ def _read_card(path: str, place: _Place) -> tuple[str | None, str, str]:
     return text, time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(mtime)), ""
 
 
-def _size(real: str) -> int:
-    """The size in bytes of the file at ``real``, at least 1: it is called only for a file just
-    read past its limit, so a stat that fails still says "longer"."""
-    try:
-        return max(os.stat(real).st_size, 1)
-    except OSError:
-        return 1
-
-
-def _head(real: str, chars: int) -> tuple[str | None, bool]:
-    """The first ``chars`` UTF-16 units of the regular UTF-8 file at ``real``, cleaned, and whether
-    there was more; ``(None, False)`` when it cannot be read. Never reads past what that needs."""
+def _head(real: str, chars: int) -> tuple[str | None, bool, int]:
+    """The first ``chars`` UTF-16 units of the regular UTF-8 file at ``real``, cleaned, whether
+    there was more, and the file's size in bytes from the descriptor it read (0 if that failed);
+    ``(None, False, 0)`` when it cannot be read. Never reads past what that needs."""
     fd, _ = _open_regular(real)
     if fd is None:
-        return None, False
+        return None, False, 0
     limit = chars * 4  # UTF-8 takes at most four bytes a character
     with os.fdopen(fd, "rb") as handle:
         raw = handle.read(limit + 1)
+        try:
+            size = os.fstat(handle.fileno()).st_size  # the file read, not what the path names now
+        except OSError:
+            size = 0
     more_bytes = len(raw) > limit
     raw = raw[:limit]
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         if not more_bytes or exc.start < len(raw) - 3:
-            return None, False
+            return None, False, 0
         text = raw[: exc.start].decode("utf-8")  # a character cut at the read limit
     text = _clean(text)
-    return clip_units(text, chars, "").rstrip(), more_bytes or units(text) > chars
+    return clip_units(text, chars, "").rstrip(), more_bytes or units(text) > chars, size
 
 
 def _may_name_applies_to(text: str) -> bool:
@@ -1350,13 +1347,14 @@ def render(
                         f"ledger head cut at {units(head)} of {whole} chars to fit the session "
                         "context"
                     )
-                elif role.ledger_bytes:
+                elif role.ledger_more:
                     said = (
                         f"ledger copy is the first {whole} chars (ledger_inline: "
                         f"{role.ledger_inline})"
                     )
-                if said and role.ledger_bytes:
-                    said += f"; the ledger file is longer, {role.ledger_bytes} bytes"
+                if said and role.ledger_more:
+                    size = f", {role.ledger_bytes} bytes" if role.ledger_bytes else ""
+                    said += f"; the ledger file is longer{size}"
                 if said:
                     lines.append(f"{said} — read {role.ledger.shown} for the rest")
             elif role.ledger_head:
@@ -1423,7 +1421,7 @@ def compact_instructions(
     pointer = f"{text}\n\nAfter compaction, re-read {keep.shown}."
     if not role.users or not keep.inline or keep.real is None:
         return pointer if units(pointer) <= budget else text
-    head, more = _head(keep.real, MAX_KEEP_CHARS)
+    head, more, _ = _head(keep.real, MAX_KEEP_CHARS)
     if not head:
         return pointer if units(pointer) <= budget else text
     cut = f" (cut at {MAX_KEEP_CHARS} characters)" if more else ""

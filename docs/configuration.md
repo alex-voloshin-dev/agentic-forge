@@ -225,7 +225,7 @@ does for plugin state).
    With `ledger_inline: <chars>` as well, the ledger's first characters (at most 12,000) are copied in,
    fenced the same way, after a compaction only, marked "a copy as of now; re-read the file before you
    write to it", from the places named above only. When the ledger file is longer than that, a line
-   after the copy says so: `ledger copy is the first N chars (ledger_inline: N); the ledger file is
+   after the copy says so: `ledger copy is the first M chars (ledger_inline: N); the ledger file is
    longer, B bytes — read <path> for the rest` (or, when the copy was also cut to fit the session
    context, the `ledger head cut at …` line with the same `; the ledger file is longer, B bytes`).
 5. With `also_read`: `Also read: ...`, each path or board key (either form, as written), a missing file

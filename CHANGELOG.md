@@ -11,10 +11,11 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 - **A ledger longer than `ledger_inline` says so after a compaction** (ADR 0118, amendment 2026-12-26; f4ai wish,
   6c3caa1a). The ledger copy used to end without a word when the file held more, so a window could read its
-  first rows as the whole ledger. A line after the copy now says `ledger copy is the first N chars
+  first rows as the whole ledger. A line after the copy now says `ledger copy is the first M chars
   (ledger_inline: N); the ledger file is longer, B bytes — read <path> for the rest`; when the copy was also cut
-  to fit the session context, the `ledger head cut at …` line carries the same size. Bytes, because counting
-  characters would mean reading the whole file. A ledger that fits gets no new line.
+  to fit the session context, the `ledger head cut at …` line carries the same size. Bytes (from the descriptor
+  that was read), because counting characters would mean reading the whole file. A ledger that fits gets no new
+  line, and a head that cleans to nothing is no longer copied as an empty fence.
 
 ### Changed
 
