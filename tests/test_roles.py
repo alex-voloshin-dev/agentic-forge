@@ -364,7 +364,8 @@ def test_the_whole_context_stays_in_its_budget(tmp_path: Path, monkeypatch, caps
     # The body is kept whole, then the ledger's first part takes the room the vault map had: one
     # line with no line end, so it is cut at a character (2026-12-25 amendment).
     assert "b" * roles.MAX_BODY_CHARS in context and "card truncated" not in context
-    cut = re.search(r"^ledger head cut at (\d+) of 12000 chars to fit the session context — read "
+    cut = re.search(r"^ledger head cut at (\d+) of 12000 chars to fit the session context; the "
+                    r"ledger file is longer, 13000 bytes — read "
                     rf"{re.escape(_abs(repo, _LEDGERS + '/ledger.md'))} for the rest$",
                     context, re.MULTILINE)
     assert cut is not None and int(cut.group(1)) >= roles.MIN_LEDGER_HEAD
@@ -424,6 +425,40 @@ def _cut_line(repo: Path, kept: int, whole: int) -> str:
         f"ledger head cut at {kept} of {whole} chars to fit the session context — read "
         f"{_abs(repo, _LEDGERS + '/ledger.md')} for the rest"
     )
+
+
+def test_a_ledger_longer_than_ledger_inline_says_so(tmp_path: Path, role) -> None:
+    """Field wish (f4ai, 2026-12-25): a ledger past `ledger_inline` is copied up to it, and a line
+    says that the file is longer, with its size, and where the rest is."""
+    repo = _repo(tmp_path)
+    ledger = _ledger(repo, "ACTIVE ROW\n" + "z" * 100 + "\né")
+    _card(repo, f"---\nledger: {ledger}\nledger_inline: 20\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(repo, source="compact")
+    assert loaded.role is not None and loaded.role.ledger_bytes == 114
+    block = roles.render(loaded, source="compact")
+    assert (
+        "ledger copy is the first 20 chars (ledger_inline: 20); the ledger file is longer, 114 "
+        f"bytes — read {_abs(repo, _LEDGERS + '/ledger.md')} for the rest"
+    ) in block
+    assert block.index("END ledger copy") < block.index("ledger copy is the first")
+    assert roles.load(repo, source="startup").role.ledger_bytes == 0  # read on a compaction only
+
+
+def test_a_ledger_that_fits_ledger_inline_has_no_size_line(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    ledger = _ledger(repo, "ACTIVE ROW\nshort")
+    _card(repo, f"---\nledger: {ledger}\nledger_inline: 200\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(repo, source="compact")
+    assert loaded.role is not None and loaded.role.ledger_bytes == 0
+    block = roles.render(loaded, source="compact")
+    assert "ACTIVE ROW\nshort" in block
+    assert "ledger copy is the first" not in block and "file is longer" not in block
+
+
+def test_the_size_of_a_ledger_that_cannot_be_stated_is_still_longer(tmp_path: Path) -> None:
+    assert roles._size(str(tmp_path / "gone.md")) == 1
 
 
 def test_a_ledger_head_that_fits_is_inlined_whole_with_no_cut_line(tmp_path: Path, role) -> None:
