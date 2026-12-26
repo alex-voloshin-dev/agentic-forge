@@ -235,7 +235,8 @@ class Role:
     cut, in UTF-16 units. ``users`` is True for the user's own card (see the module doc).
     ``skills_allow`` is None when the card does not narrow the skills, and an empty tuple when it
     allows none; both hold bare skill names that exist. ``ledger_head`` is read on a compaction
-    only, with ``ledger_inline``."""
+    only, with ``ledger_inline``; ``ledger_bytes`` is the ledger file's size when it holds more
+    than ``ledger_inline`` characters, else 0."""
 
     name: str
     card: str
@@ -250,6 +251,7 @@ class Role:
     ledger: Pointer | None = None
     ledger_inline: int = 0
     ledger_head: str | None = None
+    ledger_bytes: int = 0
     also_read: tuple[Pointer, ...] = ()
     handoff: Pointer | None = None
     compact_keep: Pointer | None = None
@@ -715,9 +717,11 @@ def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
     clean = _clean(body).strip()
     ledger = fields.pointer("ledger")
     inline = fields.ledger_inline(ledger)
-    head = None
+    head, size = None, 0
     if source == "compact" and inline and ledger is not None and ledger.real is not None:
-        head = _head(ledger.real, inline)[0]
+        head, more = _head(ledger.real, inline)
+        if head is not None and more:
+            size = _size(ledger.real)
     role = Role(
         name=name,
         card=shown,
@@ -732,6 +736,7 @@ def _load(cwd: Path | str, name: str, source: str, skills_dir: Path) -> Loaded:
         ledger=ledger,
         ledger_inline=inline,
         ledger_head=head,
+        ledger_bytes=size,
         also_read=fields.also_read(),
         handoff=fields.handoff(),
         compact_keep=fields.compact_keep(),
@@ -784,6 +789,15 @@ def _read_card(path: str, place: _Place) -> tuple[str | None, str, str]:
     except UnicodeDecodeError:
         return None, "", "it is not UTF-8 text"
     return text, time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(mtime)), ""
+
+
+def _size(real: str) -> int:
+    """The size in bytes of the file at ``real``, at least 1: it is called only for a file just
+    read past its limit, so a stat that fails still says "longer"."""
+    try:
+        return max(os.stat(real).st_size, 1)
+    except OSError:
+        return 1
 
 
 def _head(real: str, chars: int) -> tuple[str | None, bool]:
@@ -1330,11 +1344,21 @@ def render(
                 note = "a copy as of now; re-read the file before you write to it"
                 lines.append(_fenced("ledger copy", head, fence, note))
                 whole = units(role.ledger_head or "")
+                said = ""
                 if units(head) < whole:
-                    lines.append(
+                    said = (
                         f"ledger head cut at {units(head)} of {whole} chars to fit the session "
-                        f"context — read {role.ledger.shown} for the rest"
+                        "context"
                     )
+                elif role.ledger_bytes:
+                    said = (
+                        f"ledger copy is the first {whole} chars (ledger_inline: "
+                        f"{role.ledger_inline})"
+                    )
+                if said and role.ledger_bytes:
+                    said += f"; the ledger file is longer, {role.ledger_bytes} bytes"
+                if said:
+                    lines.append(f"{said} — read {role.ledger.shown} for the rest")
             elif role.ledger_head:
                 lines.append(
                     f"ledger head not inlined: the session context is at its budget; read "

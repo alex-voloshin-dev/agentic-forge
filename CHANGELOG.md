@@ -7,6 +7,22 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+### Added
+
+- **A ledger longer than `ledger_inline` says so after a compaction** (ADR 0118, amendment 2026-12-26; f4ai wish,
+  6c3caa1a). The ledger copy used to end without a word when the file held more, so a window could read its
+  first rows as the whole ledger. A line after the copy now says `ledger copy is the first N chars
+  (ledger_inline: N); the ledger file is longer, B bytes — read <path> for the rest`; when the copy was also cut
+  to fit the session context, the `ledger head cut at …` line carries the same size. Bytes, because counting
+  characters would mean reading the whole file. A ledger that fits gets no new line.
+
+### Changed
+
+- **ADR 0118 explains the Tier-1b `product` result** (docs only). With the coordinator card `product` was reached
+  through a delegate in 0 of 5 prompts. A rerun with the why-question showed the reason: the fixture repository
+  holds an approved PRD with a plan and code built on it, and a coordinator looks before it acts and declines to
+  rewrite it. With no role the skill runs 5 of 5. Nothing in the plugin changes.
+
 ## [2026.12.7] - 2026-12-26
 
 ### Fixed

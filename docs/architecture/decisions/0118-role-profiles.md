@@ -750,3 +750,31 @@ fixture repository per prompt).** Main thread 0 of 80 prompts: the session ran n
 delegating mostly keeps the routing. The 14 prompts with no call anywhere: `product` 5 of 5 (its subagent never
 reached the skill), `architecture` and `plan` 2 each, `develop`, `marketing`, `qa-test-strategy`, `research` and
 `ux-design` 1 each. `product` through a delegate is the one to watch.
+
+**Why `product` scored 0 (2026-12-26, a rerun of its five prompts, Claude Code 2.1.358, Opus 5.5).** With
+no role: 5 of 5, and the skill ran each time. With the coordinator card: main thread 0, anywhere 1. Asked why,
+the four sessions with no call gave one reason: the fixture repository already holds an approved
+`docs/sdlc/task-priorities/prd.md`, with a tech design, a plan and a committed step 1 built on it, so writing
+the PRD again could overwrite what later work depends on. The card's "re-read your ledger and handoff,
+compare them with a live artifact" sends a coordinator to look before it acts, and that look finds the PRD;
+a session with no role invokes the skill first. So this is the fixture's state meeting a careful role, not
+a delegate that loses the routing, and nothing in the plugin changes for it.
+
+## Amendment (2026-12-26): a ledger longer than `ledger_inline` says so
+
+**The gap.** `ledger_inline: N` copies a ledger's first N characters after a compaction. When the file is
+longer, the copy ended with nothing to say there was more: a window read its rows as the whole ledger.
+f4ai asked for a notice ("the ledger is N chars, only the first M are inlined"; triage 6c3caa1a).
+
+**Decision.** `roles._head` already knew whether the file held more than it read; `roles.load` now keeps
+that, as `Role.ledger_bytes`: the file's size in bytes when it is longer than `ledger_inline`, else 0
+(at least 1 when the size cannot be read, since the read itself saw more). `roles.render` puts one line
+after the copy: `ledger copy is the first N chars (ledger_inline: N); the ledger file is longer, B bytes —
+read <path> for the rest`. When the copy was also cut to fit the session context, the existing `ledger
+head cut at X of Y chars …` line gets the same `; the ledger file is longer, B bytes`. The size is in
+bytes because counting characters would mean reading the whole file, which the head reader never does. A
+ledger that fits `ledger_inline` gets no new line, and nothing changes outside a compaction or without
+`ledger_inline`. The line is part of the block the budget fitting measures.
+
+The other half of that wish, a `ledger trim` helper, stays queued until a fleet says what a trim should
+keep: a ledger has no format the plugin could cut by.
