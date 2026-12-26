@@ -7,6 +7,8 @@ earlier predate the scheme). Breaking changes are flagged in the entries, not th
 
 ## [Unreleased]
 
+## [2026.12.8] - 2026-12-26
+
 ### Added
 
 - **A ledger longer than `ledger_inline` says so after a compaction** (ADR 0118, amendment 2026-12-26; f4ai wish,
