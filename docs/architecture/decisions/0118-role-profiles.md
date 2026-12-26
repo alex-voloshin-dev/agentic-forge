@@ -766,15 +766,19 @@ a delegate that loses the routing, and nothing in the plugin changes for it.
 longer, the copy ended with nothing to say there was more: a window read its rows as the whole ledger.
 f4ai asked for a notice ("the ledger is N chars, only the first M are inlined"; triage 6c3caa1a).
 
-**Decision.** `roles._head` already knew whether the file held more than it read; `roles.load` now keeps
-that, as `Role.ledger_bytes`: the file's size in bytes when it is longer than `ledger_inline`, else 0
-(at least 1 when the size cannot be read, since the read itself saw more). `roles.render` puts one line
-after the copy: `ledger copy is the first N chars (ledger_inline: N); the ledger file is longer, B bytes —
-read <path> for the rest`. When the copy was also cut to fit the session context, the existing `ledger
-head cut at X of Y chars …` line gets the same `; the ledger file is longer, B bytes`. The size is in
-bytes because counting characters would mean reading the whole file, which the head reader never does. A
-ledger that fits `ledger_inline` gets no new line, and nothing changes outside a compaction or without
-`ledger_inline`. The line is part of the block the budget fitting measures.
+**Decision.** `roles._head` already knew whether the file held more than it read; it now also returns the
+file's size, taken with `fstat` on the descriptor it read (so a path replaced after the read cannot lend
+another file's size). `roles.load` keeps both, as `Role.ledger_more` and `Role.ledger_bytes` (0 when the
+size could not be read); the two fields come last in `Role`, so no positional argument moves. `roles.render`
+puts one line after the copy: `ledger copy is the first M chars (ledger_inline: N); the ledger file is
+longer, B bytes — read <path> for the rest`, M at most N (the copy is measured after cleaning), and the
+`, B bytes` left out when the size is unknown. When the copy was also cut to fit the session context, the
+existing `ledger head cut at X of Y chars …` line gets the same `; the ledger file is longer, B bytes`. The
+size is in bytes because counting characters would mean reading the whole file, which the head reader never
+does. A ledger that fits `ledger_inline` gets no new line, a head that cleans to nothing is no longer copied
+as an empty fence, and nothing changes outside a compaction or without `ledger_inline`. The line is built by
+the same `assemble` the budget fitting measures, and a test pins that: at the block's own size nothing is
+cut, one unit less the copy is cut and the cut line carries the size.
 
 The other half of that wish, a `ledger trim` helper, stays queued until a fleet says what a trim should
 keep: a ledger has no format the plugin could cut by.

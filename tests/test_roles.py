@@ -431,18 +431,60 @@ def test_a_ledger_longer_than_ledger_inline_says_so(tmp_path: Path, role) -> Non
     """Field wish (f4ai, 2026-12-25): a ledger past `ledger_inline` is copied up to it, and a line
     says that the file is longer, with its size, and where the rest is."""
     repo = _repo(tmp_path)
-    ledger = _ledger(repo, "ACTIVE ROW\n" + "z" * 100 + "\né")
+    ledger = _ledger(repo)
+    (repo / ledger).write_bytes(("ACTIVE ROW\n" + "z" * 100 + "\né").encode("utf-8"))  # 114 bytes
     _card(repo, f"---\nledger: {ledger}\nledger_inline: 20\n---\nBody.\n")
     role("reviewer")
     loaded = roles.load(repo, source="compact")
-    assert loaded.role is not None and loaded.role.ledger_bytes == 114
+    assert loaded.role is not None and loaded.role.ledger_more and loaded.role.ledger_bytes == 114
     block = roles.render(loaded, source="compact")
     assert (
         "ledger copy is the first 20 chars (ledger_inline: 20); the ledger file is longer, 114 "
         f"bytes — read {_abs(repo, _LEDGERS + '/ledger.md')} for the rest"
     ) in block
     assert block.index("END ledger copy") < block.index("ledger copy is the first")
-    assert roles.load(repo, source="startup").role.ledger_bytes == 0  # read on a compaction only
+    unknown = dataclasses.replace(loaded.role, ledger_bytes=0)  # a size the descriptor did not give
+    assert (
+        "ledger copy is the first 20 chars (ledger_inline: 20); the ledger file is longer — read "
+    ) in roles.render(roles.Loaded(role=unknown, name=loaded.name), source="compact")
+    startup = roles.load(repo, source="startup").role  # read on a compaction only
+    assert startup is not None and not startup.ledger_more and startup.ledger_bytes == 0
+
+
+def test_the_budget_fitting_counts_the_longer_line(tmp_path: Path, role) -> None:
+    """The "file is longer" line is measured with the copy: at the block's own size nothing is cut;
+    one unit less, the copy is cut to fit and the cut line carries the size."""
+    repo = _repo(tmp_path)
+    role("reviewer")
+    text = "\n".join(_ROWS)
+    ledger = _ledger(repo)
+    (repo / ledger).write_bytes(text.encode("utf-8"))
+    _card(repo, f"---\nledger: {ledger}\nledger_inline: 3000\n---\nBody.\n")
+    loaded = roles.load(repo, source="compact")
+    whole = roles.render(loaded, source="compact", nonce="0123456789ab")
+    assert (
+        "ledger copy is the first 3000 chars (ledger_inline: 3000); the ledger file is longer, "
+        f"{len(text)} bytes"
+    ) in whole
+    budget = roles.units(whole)
+    assert roles.render(loaded, source="compact", budget=budget, nonce="0123456789ab") == whole
+    fitted = roles.render(loaded, source="compact", budget=budget - 1, nonce="0123456789ab")
+    assert roles.units(fitted) <= budget - 1
+    assert re.search(
+        rf"^ledger head cut at \d+ of 3000 chars to fit the session context; the ledger file is "
+        rf"longer, {len(text)} bytes — read ", fitted, re.MULTILINE)
+
+
+def test_a_ledger_whose_head_cleans_to_nothing_is_not_copied(tmp_path: Path, role) -> None:
+    repo = _repo(tmp_path)
+    ledger = _ledger(repo, " " * 50 + "\nrow")
+    _card(repo, f"---\nledger: {ledger}\nledger_inline: 20\n---\nBody.\n")
+    role("reviewer")
+    loaded = roles.load(repo, source="compact")
+    assert loaded.role is not None
+    assert loaded.role.ledger_head is None and not loaded.role.ledger_more
+    block = roles.render(loaded, source="compact")
+    assert "BEGIN ledger copy" not in block and "first 0 chars" not in block
 
 
 def test_a_ledger_that_fits_ledger_inline_has_no_size_line(tmp_path: Path, role) -> None:
@@ -451,14 +493,10 @@ def test_a_ledger_that_fits_ledger_inline_has_no_size_line(tmp_path: Path, role)
     _card(repo, f"---\nledger: {ledger}\nledger_inline: 200\n---\nBody.\n")
     role("reviewer")
     loaded = roles.load(repo, source="compact")
-    assert loaded.role is not None and loaded.role.ledger_bytes == 0
+    assert loaded.role is not None and not loaded.role.ledger_more and loaded.role.ledger_bytes == 0
     block = roles.render(loaded, source="compact")
     assert "ACTIVE ROW\nshort" in block
     assert "ledger copy is the first" not in block and "file is longer" not in block
-
-
-def test_the_size_of_a_ledger_that_cannot_be_stated_is_still_longer(tmp_path: Path) -> None:
-    assert roles._size(str(tmp_path / "gone.md")) == 1
 
 
 def test_a_ledger_head_that_fits_is_inlined_whole_with_no_cut_line(tmp_path: Path, role) -> None:
