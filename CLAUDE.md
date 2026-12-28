@@ -2,7 +2,7 @@
 
 A skill-centric, eval-driven Claude Code plugin for the full software lifecycle.
 
-This file is the project constitution. Every contributor (human or agent) MUST follow it.
+This file is the project constitution for every contributor, human or agent.
 
 ## What this is
 
@@ -40,9 +40,8 @@ This file is the project constitution. Every contributor (human or agent) MUST f
    constant **is** the budget review. To make room: tighten
    the longest descriptions or move a router off-listing. A weekly CI cron re-runs **Tier-1** so a
    routing regression surfaces — **but only while `CLAUDE_CODE_OAUTH_TOKEN` is set in the repo
-   secrets**: without it the model-backed step is skipped and the run goes green having measured
-   nothing. It did exactly that for months (ADR 0082), so the weekly job now fails when the token
-   is missing, and every job says on its summary which tiers it measured. Tier-2/Tier-3 are **not**
+   secrets**: without it the model-backed step would measure nothing, so the weekly job fails when
+   the token is missing (ADR 0082), and every job says on its summary which tiers it measured. Tier-2/Tier-3 are **not**
    weekly — ~450 agent sessions do not fit a 6-hour job; run them on demand (`workflow_dispatch`,
    or the `eval` label on a PR) before a release or after touching a role (ADR 0083).
 
@@ -104,13 +103,13 @@ plugin/
   .claude-plugin/plugin.json
   skills/<name>/{SKILL.md, references/, assets/, scripts/, evals/evals.json}
   agents/<name>.md          # + agents/evals/<name>.evals.json (agent contracts)
-  patterns/                 # engine pattern references (handoff, multi-aspect/adversarial review, review-loop, fan-out/fan-in, worktree(-parallel), knowledge-recall, ralph)
+  patterns/                 # engine pattern references (handoff, multi-aspect/adversarial review, review-loop, fan-out/fan-in, worktree(-parallel), knowledge-recall, ralph, cheap-delegation, doc-delivery, fleet-coordination)
   hooks/{hooks.json, scripts/*.py}        # L3 session-start + L4 guardrail hooks (security, test-gate, merge-preflight, logging, budgets, pr-created, pre-router, role-scope)
   lib/agentic_forge/        # shared, importable, tested
   eval/{README.md, fixtures/}             # harness docs + agent eval fixtures
   schemas/                  # JSON Schema for evals.json + contract
 tests/                      # pytest for lib + hooks + harness
-dev/{validate.py, run_agent_evals.py, run_skill_evals.py, run_tier1_evals.py, run_activation_evals.py, run_spine_e2e.py, hook_smoke.py, audit_digest.py, diagnostics_digest.py, ralph.py, sync_models.py}  # maintainer + eval CLIs — NOT shipped
+dev/{validate.py, run_agent_evals.py, run_skill_evals.py, run_tier1_evals.py, run_activation_evals.py, run_spine_e2e.py, hook_smoke.py, audit_digest.py, diagnostics_digest.py, diagnostics_bundle.py, ralph.py, sync_models.py}  # maintainer + eval CLIs — NOT shipped
 plugin/bin/{af.py, run_scheduled.py, pr_watch.py, external_review.py, state_migrate.py}  # runtime CLIs that DO ship (ADR 0072)
 docs/                       # product vision, architecture, ADRs, roadmap
 CHANGELOG.md                # what changed, by milestone
